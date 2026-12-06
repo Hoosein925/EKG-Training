@@ -3,6 +3,7 @@ import { rhythms } from "./data/ecgPresets";
 import { ECGParameters, RhythmPreset } from "./types";
 import ECGVisualizer from "./components/ECGVisualizer";
 import EducationalGuide from "./components/EducationalGuide";
+import ConductionSystem from "./components/ConductionSystem";
 import { 
   Heart, 
   Sliders, 
@@ -17,7 +18,8 @@ import {
   Flame,
   UserPlus,
   Clock,
-  Calendar
+  Calendar,
+  Network
 } from "lucide-react";
 
 export default function App() {
@@ -41,6 +43,34 @@ export default function App() {
   const [isAboutOpen, setIsAboutOpen] = useState<boolean>(false);
   const [currentTime, setCurrentTime] = useState<Date>(new Date());
 
+  // Page switching (main simulator <-> conduction system page); always boot on main page
+  const [view, setView] = useState<"main" | "conduction">("main");
+
+  useEffect(() => {
+    if (window.location.hash === "#conduction") {
+      window.history.replaceState(null, "", window.location.pathname + window.location.search);
+    }
+    const onPopState = (e: PopStateEvent) => {
+      setView(e.state?.view === "conduction" ? "conduction" : "main");
+    };
+    window.addEventListener("popstate", onPopState);
+    return () => window.removeEventListener("popstate", onPopState);
+  }, []);
+
+  const openConduction = () => {
+    window.history.pushState({ view: "conduction" }, "", window.location.pathname + window.location.search);
+    setView("conduction");
+    window.scrollTo(0, 0);
+  };
+
+  const closeConduction = () => {
+    if (window.history.state?.view === "conduction") {
+      window.history.replaceState(null, "", window.location.pathname + window.location.search);
+    }
+    setView("main");
+    window.scrollTo(0, 0);
+  };
+
   useEffect(() => {
     const timer = setInterval(() => {
       setCurrentTime(new Date());
@@ -57,18 +87,26 @@ export default function App() {
     });
   };
 
-  const selectedPreset = rhythms.find(r => r.id === selectedPresetId) || rhythms[0];
+  const selectedPreset: RhythmPreset | undefined = rhythms.find(r => r.id === selectedPresetId);
 
   // Detect dynamic pathologic features on current slider states
   const getFarsiInterpretations = () => {
     const alerts: { title: string; color: string; desc: string }[] = [];
     const p = customParams;
 
+    if (selectedPresetId === "vfib" || selectedPresetId === "vfib_fine") {
+      alerts.push({
+        title: "فیبریلاسیون بطنی (ایست قلبی شوک‌پذیر)",
+        color: "bg-red-50 border-red-200 text-red-800",
+        desc: "فعالیت الکتریکی آشفته و بدون کمپلکس قابل شناسایی؛ بطن‌ها می‌لرزند و برون‌ده قلبی صفر است. CPR فوری و دفیبریلاسیون لازم است."
+      });
+      return alerts;
+    }
     if (p.bpm === 0) {
       alerts.push({
-        title: "ایست قلبی کامل (خط صاف)",
+        title: "ایست قلبی کامل (آسیستول / خط صاف)",
         color: "bg-red-50 border-red-200 text-red-800",
-        desc: "عدم ثبت هرگونه فعالیت مکانیکی یا الکتریکی منظم در بطن‌ها. مرگبار!"
+        desc: "عدم ثبت هرگونه فعالیت الکتریکی منظم در بطن‌ها. ریتم غیرقابل شوک است؛ CPR و اپی‌نفرین و جستجوی علل برگشت‌پذیر."
       });
       return alerts;
     }
@@ -125,6 +163,22 @@ export default function App() {
       });
     }
 
+    if (selectedPresetId === "stemi_posterior_isolated") {
+      alerts.push({
+        title: "معادل STEMI: انفارکتوس دیواره خلفی",
+        color: "bg-red-100 border-red-300 text-red-900 font-bold",
+        desc: "افت ST در V1 تا V3 در اینجا تصویر آینه‌ای بالارفتن ST دیواره خلفی است و ایسکمی ساده نیست؛ با لیدهای V7 تا V9 تأیید و بیمار فوراً برای PCI آماده می‌شود."
+      });
+    }
+
+    if (selectedPresetId === "nstemi") {
+      alerts.push({
+        title: "سندرم کرونری حاد: NSTEMI (سکته بدون صعود ST)",
+        color: "bg-red-50 border-red-300 text-red-900 font-bold",
+        desc: "افت افقی قطعه ST و وارونگی موج T نشانه آسیب ساب‌اندوکاردیال است؛ افتراق قطعی از آنژین ناپایدار با افزایش تروپونین و بررسی آنژیوگرافی زودهنگام انجام می‌شود (ترومبولیتیک اندیکاسیون ندارد)."
+      });
+    }
+
     if (p.bpm < 60 && p.bpm > 0) {
       alerts.push({
         title: "برادی‌کاردی (کندی ضربان)",
@@ -137,6 +191,12 @@ export default function App() {
           title: "احتمال تاکی‌کاردی بطنی (V-Tach)",
           color: "bg-red-50 border-red-200 text-red-800",
           desc: "ریتم تند بطنی همراه با عرض غیرطبیعی QRS. وضعیت ناپایدار همودینامیک حاد."
+        });
+      } else if (["avnrt", "atach", "mat", "aflutter", "afib"].includes(selectedPresetId)) {
+        alerts.push({
+          title: "تاکی‌آریتمی فوق‌بطنی (غیرسینوسی)",
+          color: "bg-amber-50 border-amber-200 text-amber-800",
+          desc: "ضربان بالای ۱۰۰ با منشأ دهلیزی یا گره AV؛ برخلاف تاکی‌کاردی سینوسی پاسخ فیزیولوژیک نیست و نیاز به بررسی و درمان آریتمی دارد."
         });
       } else {
         alerts.push({
@@ -233,60 +293,63 @@ export default function App() {
 
   // Handle slider changes and break the highlighted preset button connection if values diverge
   const updateParam = (key: keyof ECGParameters, value: number | boolean) => {
-    setCustomParams(prev => {
-      const updated = { ...prev, [key]: value };
-      
-      // If bpm is zero, automatically shut off other waves as physical consequence
-      if (key === "bpm" && value === 0) {
-        updated.pAmplitude = 0;
-        updated.tAmplitude = 0;
-        updated.stLevel = 0;
-      }
-      
-      // If the currently selected preset is a specialized pathological rhythm, keep it!
-      // This prevents losing the specialized pathology (like Atrial Flutter, STEMI, VT, SVT, LBBB, etc.) 
-      // just because the user adjusted the BPM or other parameters.
-      if (selectedPresetId !== "nsr" && selectedPresetId !== "custom") {
-        // Keep selectedPresetId
-      } else {
-        // Detect if it still matches any preset exactly
-        let matchedId = "custom";
-        for (const r of rhythms) {
-          const p = r.parameters;
-          if (
-            Math.abs(updated.bpm - p.bpm) < 1 &&
-            Math.abs(updated.pAmplitude - p.pAmplitude) < 0.05 &&
-            Math.abs(updated.prInterval - p.prInterval) < 0.01 &&
-            Math.abs(updated.qrsDuration - p.qrsDuration) < 0.01 &&
-            Math.abs(updated.tAmplitude - p.tAmplitude) < 0.05 &&
-            Math.abs(updated.stLevel - p.stLevel) < 0.1 &&
-            updated.isIrregular === p.isIrregular &&
-            Math.abs((updated.qtInterval ?? 0.40) - (p.qtInterval ?? 0.40)) < 0.02
-          ) {
-            matchedId = r.id;
-            break;
-          }
+    const updated: ECGParameters = { ...customParams, [key]: value };
+
+    // If bpm is zero, automatically shut off other waves as physical consequence
+    if (key === "bpm" && value === 0) {
+      updated.pAmplitude = 0;
+      updated.tAmplitude = 0;
+      updated.stLevel = 0;
+    }
+    // Leaving asystole: restore sensible wave amplitudes
+    if (key === "bpm" && (value as number) > 0 && customParams.bpm === 0 && customParams.pAmplitude === 0 && customParams.tAmplitude === 0) {
+      updated.pAmplitude = 1.0;
+      updated.tAmplitude = 1.2;
+    }
+
+    setCustomParams(updated);
+
+    // Keep specialized presets selected; otherwise re-detect matching preset or fall back to "custom"
+    if (selectedPresetId === "nsr" || selectedPresetId === "custom") {
+      let matchedId = "custom";
+      for (const r of rhythms) {
+        const rp = r.parameters;
+        if (
+          Math.abs(updated.bpm - rp.bpm) < 1 &&
+          Math.abs(updated.pAmplitude - rp.pAmplitude) < 0.05 &&
+          Math.abs(updated.prInterval - rp.prInterval) < 0.01 &&
+          Math.abs(updated.qrsDuration - rp.qrsDuration) < 0.01 &&
+          Math.abs(updated.tAmplitude - rp.tAmplitude) < 0.05 &&
+          Math.abs(updated.stLevel - rp.stLevel) < 0.1 &&
+          updated.isIrregular === rp.isIrregular &&
+          Math.abs((updated.qtInterval ?? 0.40) - (rp.qtInterval ?? 0.40)) < 0.02
+        ) {
+          matchedId = r.id;
+          break;
         }
-        setSelectedPresetId(matchedId);
       }
-      return updated;
-    });
+      setSelectedPresetId(matchedId);
+    }
   };
+
+  if (view === "conduction") {
+    return <ConductionSystem onBack={closeConduction} />;
+  }
 
   return (
     <div dir="rtl" className="min-h-screen bg-slate-100 text-slate-800 flex flex-col font-sans">
       
       {/* Visual Header */}
-      <header className="bg-gradient-to-r from-blue-600 via-indigo-600 to-indigo-700 border-b-4 border-indigo-400 py-6 px-4 sm:px-6 md:px-8 shadow-md" id="app-main-header">
-        <div className="max-w-7xl mx-auto flex flex-row justify-between items-center gap-4">
+      <header className="bg-gradient-to-r from-blue-600 via-indigo-600 to-indigo-700 border-b-4 border-indigo-400 py-4 sm:py-6 px-3 sm:px-6 md:px-8 shadow-md" id="app-main-header">
+        <div className="max-w-7xl mx-auto flex flex-row flex-wrap justify-between items-center gap-3">
           
           {/* Logo & Title */}
-          <div className="flex items-center gap-4">
-            <div className="w-14 h-14 bg-white/20 rounded-lg flex items-center justify-center border-2 border-white/60 shadow-sm">
+          <div className="flex items-center gap-3 sm:gap-4 min-w-0">
+            <div className="w-11 h-11 sm:w-14 sm:h-14 shrink-0 bg-white/20 rounded-lg flex items-center justify-center border-2 border-white/60 shadow-sm">
               <Activity className="w-8 h-8 text-white animate-pulse" />
             </div>
             <div>
-              <h1 className="text-3xl sm:text-4xl md:text-5xl font-black text-white drop-shadow font-sans">
+              <h1 className="text-xl sm:text-4xl md:text-5xl font-black text-white drop-shadow font-sans leading-snug">
                 آموزش تفسیر نوار قلب
               </h1>
             </div>
@@ -297,7 +360,7 @@ export default function App() {
             <button
               onClick={() => setIsAboutOpen(true)}
               id="header-about-button"
-              className="flex items-center gap-2.5 px-6 py-3.5 bg-white/25 hover:bg-white/40 border-2 border-white/80 text-white placeholder-amber-50 rounded-lg shadow transition-all text-sm sm:text-base md:text-lg font-sans cursor-pointer font-black"
+              className="flex items-center gap-2.5 px-4 sm:px-6 py-2.5 sm:py-3.5 bg-white/25 hover:bg-white/40 border-2 border-white/80 text-white placeholder-amber-50 rounded-lg shadow transition-all text-sm sm:text-base md:text-lg font-sans cursor-pointer font-black"
             >
               <Info size={22} className="text-white" />
               <span>درباره برنامه</span>
@@ -555,7 +618,7 @@ export default function App() {
                 
                 // Color mapping for rhythm severity status bar
                 let statusColor = "bg-indigo-500";
-                if (preset.id === "stemi_anterior" || preset.id === "stemi_inferior" || preset.id === "stemi_lateral" || preset.id === "stemi_posterior_isolated" || preset.id === "stemi_posterior_inferior" || preset.id === "vtach" || preset.id === "vfib" || preset.id === "vfib_fine") {
+                if (preset.id === "stemi_anterior" || preset.id === "stemi_inferior" || preset.id === "stemi_lateral" || preset.id === "stemi_posterior_isolated" || preset.id === "stemi_posterior_inferior" || preset.id === "nstemi" || preset.id === "vtach" || preset.id === "vfib" || preset.id === "vfib_fine") {
                   statusColor = "bg-red-500 animate-pulse";
                 } else if (preset.id === "afib" || preset.id === "t_wave_inversion" || preset.id === "first_degree_block") {
                   statusColor = "bg-amber-500";
@@ -652,6 +715,24 @@ export default function App() {
 
       {/* Double Column interactive features tab lower section */}
       <section className="max-w-7xl w-full mx-auto p-4 sm:p-5 pt-0">
+        <button
+          type="button"
+          id="open-conduction-system"
+          onClick={openConduction}
+          className="w-full mb-5 text-right bg-gradient-to-l from-indigo-50 to-sky-50 border-2 border-indigo-300 hover:border-indigo-500 rounded-xl p-5 shadow-sm flex items-center gap-4 cursor-pointer transition-all min-h-[72px]"
+        >
+          <span className="w-12 h-12 shrink-0 rounded-full bg-indigo-600 text-white flex items-center justify-center shadow">
+            <Network size={24} />
+          </span>
+          <span className="flex-1 min-w-0">
+            <span className="block text-indigo-950 font-extrabold text-base sm:text-lg font-sans">تحلیل سیستم گره‌ای</span>
+            <span className="block text-slate-600 text-xs sm:text-sm font-semibold font-sans mt-1 leading-relaxed">
+              مشاهدهٔ انیمیشنی مسیر هدایت تکانه در قلب (گره SA، گره AV، هیس و شاخه‌ها) برای ریتم نرمال، آریتمی‌ها و بلوک‌های مهم
+            </span>
+          </span>
+          <span className="text-indigo-600 text-2xl font-black shrink-0" aria-hidden="true">‹</span>
+        </button>
+
         <div className="transition-all duration-200">
           <EducationalGuide />
         </div>

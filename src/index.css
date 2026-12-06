@@ -75,3 +75,10 @@ input[type="range"]::-moz-range-thumb:hover {
 ::-webkit-scrollbar-thumb:hover {
   background: #94a3b8;
 }
+
+/* Bigger touch targets for sliders on touch devices */
+@media (pointer: coarse) {
+  input[type="range"] { height: 8px; }
+  input[type="range"]::-webkit-slider-thumb { width: 26px; height: 26px; }
+  input[type="range"]::-moz-range-thumb { width: 26px; height: 26px; }
+}
