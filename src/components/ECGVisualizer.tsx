@@ -382,6 +382,17 @@ export default function ECGVisualizer({ parameters, rhythmName, rhythmNameEnglis
       } else {
         stModifier = 0.1;
       }
+    } else if (rhythmId === "nstemi") {
+      if (["V3", "V4", "V5", "V6", "I", "aVL"].includes(selectedLead)) {
+        stModifier = 1.1; tAmpMult = 1.2;
+      } else if (selectedLead === "aVR") {
+        // Mild reciprocal ST elevation in aVR with diffuse subendocardial ischemia
+        stModifier = -0.55; tAmpMult = -0.8;
+      } else if (["II", "aVF"].includes(selectedLead)) {
+        stModifier = 0.7; tAmpMult = 0.8;
+      } else {
+        stModifier = 0.35; tAmpMult = 0.5;
+      }
     } else if (rhythmId === "lvh") {
       if (["V1", "V2", "V3"].includes(selectedLead)) {
         isLVHRightPrecordial = true;
@@ -728,7 +739,7 @@ export default function ECGVisualizer({ parameters, rhythmName, rhythmNameEnglis
             const targetPeriod = 60 / bpm;
             const ratio = Math.max(2, Math.min(8, Math.round(targetPeriod / flutterPeriod)));
             actualDuration = ratio * flutterPeriod;
-          } else if (parameters.isIrregular) {
+          } else if (parameters.isIrregular && rhythmId !== "pvc" && rhythmId !== "mobitz_1" && rhythmId !== "mobitz_2") {
             const randomVariance = (Math.random() - 0.45) * 0.45;
             actualDuration = baseDuration * (1 + randomVariance);
           } else if (rhythmId === "pvc") {
@@ -1807,9 +1818,9 @@ export default function ECGVisualizer({ parameters, rhythmName, rhythmNameEnglis
       <div className="bg-[#e0f2fe]/50 px-4 py-3 border-b border-[#bae6fd] flex flex-wrap items-center gap-4 justify-between" id="calibration-controls-ribbon">
         <div className="flex flex-wrap items-center gap-4 sm:gap-6">
           {/* Voltage Selection */}
-          <div className="flex items-center gap-2 font-sans">
+          <div className="flex flex-wrap items-center gap-2 font-sans">
             <span className="text-xs sm:text-[13px] text-sky-950 font-extrabold">دامنه یا ولتاژ پیکسل (Gain):</span>
-            <div className="flex bg-slate-100/60 border border-slate-300 rounded p-0.5" id="gain-buttons-holder">
+            <div className="flex flex-wrap max-w-full bg-slate-100/60 border border-slate-300 rounded p-0.5" id="gain-buttons-holder">
               {[
                 { label: "5 mm/mV", value: 0.5 },
                 { label: "10 mm/mV (N)", value: 1.0 },
@@ -1832,9 +1843,9 @@ export default function ECGVisualizer({ parameters, rhythmName, rhythmNameEnglis
           </div>
 
           {/* Speed Selection */}
-          <div className="flex items-center gap-2 font-sans">
+          <div className="flex flex-wrap items-center gap-2 font-sans">
             <span className="text-xs sm:text-[13px] text-sky-950 font-extrabold">سرعت حرکت کاغذ (Speed):</span>
-            <div className="flex bg-slate-100/60 border border-slate-300 rounded p-0.5" id="speed-buttons-holder">
+            <div className="flex flex-wrap max-w-full bg-slate-100/60 border border-slate-300 rounded p-0.5" id="speed-buttons-holder">
               {[
                 { label: "12.5 mm/s", value: 12.5 },
                 { label: "25 mm/s (Std)", value: 25.0 },
@@ -1866,9 +1877,9 @@ export default function ECGVisualizer({ parameters, rhythmName, rhythmNameEnglis
       <div className="bg-[#f5f3ff] px-4 py-3 border-b border-[#ddd6fe] flex flex-col gap-4 animate-fade-in" id="simulation-enhancements-ribbon">
         <div className="flex flex-wrap items-center gap-4 justify-between">
           <div className="flex flex-wrap items-center gap-4 sm:gap-6">
-            <div className="flex items-center gap-2 font-sans">
+            <div className="flex flex-wrap items-center gap-2 font-sans">
               <span className="text-xs sm:text-[13px] text-[#4c1d95] font-extrabold">ابرنسی هدایتی (بلوک شاخه‌ای دستی):</span>
-              <div className="flex bg-slate-100/65 border border-slate-300 rounded p-0.5" id="aberrancy-buttons-holder">
+              <div className="flex flex-wrap max-w-full bg-slate-100/65 border border-slate-300 rounded p-0.5" id="aberrancy-buttons-holder">
                 {[
                   { label: "غیرفعال (None)", value: "none" },
                   { label: "بلوک راست (RBBB Aberrancy)", value: "rbbb" },
@@ -1900,9 +1911,9 @@ export default function ECGVisualizer({ parameters, rhythmName, rhythmNameEnglis
 
         <div className="flex flex-wrap items-center gap-4 justify-between">
           <div className="flex flex-wrap items-center gap-4 sm:gap-6">
-            <div className="flex items-center gap-2 font-sans">
+            <div className="flex flex-wrap items-center gap-2 font-sans">
               <span className="text-xs sm:text-[13px] text-[#4c1d95] font-extrabold">انحراف محور قلبی (Axis Deviation):</span>
-              <div className="flex bg-slate-100/65 border border-slate-300 rounded p-0.5" id="axis-deviation-buttons-holder">
+              <div className="flex flex-wrap max-w-full bg-slate-100/65 border border-slate-300 rounded p-0.5" id="axis-deviation-buttons-holder">
                 {[
                   { label: "نرمال (Normal Axis)", value: "normal" },
                   { label: "انحراف به چپ (LAD)", value: "lad" },
@@ -1935,9 +1946,9 @@ export default function ECGVisualizer({ parameters, rhythmName, rhythmNameEnglis
 
         <div className="flex flex-wrap items-center gap-4 justify-between">
           <div className="flex flex-wrap items-center gap-4 sm:gap-6">
-            <div className="flex items-center gap-2 font-sans">
+            <div className="flex flex-wrap items-center gap-2 font-sans">
               <span className="text-xs sm:text-[13px] text-[#4c1d95] font-extrabold">موج Q پاتولوژیک / شبیه‌ساز MI:</span>
-              <div className="flex bg-slate-100/65 border border-slate-300 rounded p-0.5" id="qwave-mimic-holder">
+              <div className="flex flex-wrap max-w-full bg-slate-100/65 border border-slate-300 rounded p-0.5" id="qwave-mimic-holder">
                 {[
                   { label: "غیرفعال (موج rS نرمال با ناچ r)", value: false },
                   { label: "فعال (حذف ناچ r و شروع موج منفی / نمای QS پاتولوژیک)", value: true }
