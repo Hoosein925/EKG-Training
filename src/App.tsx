@@ -133,9 +133,9 @@ export default function App() {
 
     if (selectedPresetId === "afib") {
       alerts.push({
-        title: "پدیده اشمن (Ashman Phenomenon)",
+        title: "پدیده اشمن (Ashman Phenomenon — متناوب)",
         color: "bg-indigo-50 border-indigo-200 text-indigo-900 font-bold",
-        desc: "شبیه‌سازی پدیده اشمن فعال است! در ریتم AFib، توالی یک سیکل بلند و متعاقباً یک سیکل کوتاه (Long-Short sequence)، باعث افزایش فرجه تحریک‌ناپذیری مسیر هیس‌-پورکنژ شده و کمپلکس بعدی پهن و بدشکل (با سیمای aberrant RBBB) منتقل می‌شود که به آن بیت اشمن (Ashman Beat) می‌گویند."
+        desc: "در ریتم AFib هر چند ده ثانیه یک‌بار در صورت وقوع توالی «سیکل بلند سپس کوتاه» (Long-Short)، کمپلکس بعدی به‌صورت ابرنت پهن (بیت اشمن) ظاهر می‌شود. همچنین با افزایش شدید ریت (>۱۵۰)، فواصل R-R به هم نزدیک و شبه‌منظم می‌شوند."
       });
     }
 
@@ -160,6 +160,62 @@ export default function App() {
         title: "ریتم جانکشنال تند شده (Accelerated Junctional) فعال است",
         color: "bg-amber-100 border-amber-300 text-amber-900 font-bold",
         desc: "ضربان اتصالی با فرکانس متوسط (۶۰ الی ۱۰۰ بار در دقیقه)، کمپلکس‌های QRS باریک و طبیعی و امواج P معکوس رتروگراد. این آریتمی ناشی از افزایش اتوماتیسیته کانون اتصالی AV است."
+      });
+    }
+
+    if (selectedPresetId === "sinus_pause") {
+      alerts.push({
+        title: "وقفه سینوسی (Sinus Pause) فعال است",
+        color: "bg-amber-50 border-amber-300 text-amber-900 font-bold",
+        desc: "توقف کوتاه و گذرای گره SA (~۱٫۸ ثانیه) بدون موج P و QRS؛ طول این مکث مضرب صحیحی از فاصلهٔ P-P پایه نیست و بلافاصله پس از آن ریتم سینوسی از سر گرفته می‌شود."
+      });
+    }
+
+    if (selectedPresetId === "sinus_arrest") {
+      alerts.push({
+        title: "ایست سینوسی (Sinus Arrest) — مکث طولانی",
+        color: "bg-red-50 border-red-300 text-red-900 font-bold",
+        desc: "توقف طولانی گره سینوسی (>۳ ثانیه) با خط صاف ایزوالکتریک تا ظهور ضربان فرار اتصالی (Junctional Escape Beat)؛ در صورت علامت‌دار بودن نیازمند آتروپین و پیس‌میکر است."
+      });
+    }
+
+    if (selectedPresetId === "pac") {
+      alerts.push({
+        title: "اکستراسیستول دهلیزی (PAC)",
+        color: "bg-indigo-50 border-indigo-200 text-indigo-900 font-bold",
+        desc: "ضربان زودرس دهلیزی با موج P′ غیرطبیعی و QRS باریک که فاصلهٔ جفت‌شدگی ثابت و مکث غیرجبرانی ناقص (به‌علت بازتنظیم گره SA) ایجاد می‌کند."
+      });
+    }
+
+    if (selectedPresetId === "pac_run") {
+      alerts.push({
+        title: "ران اکستراسیستول دهلیزی (PAC Run / Salvo)",
+        color: "bg-amber-100 border-amber-300 text-amber-900 font-bold",
+        desc: "۶ ضربان زودرس دهلیزی پیاپی (~۱۵۸/min) با امواج P′ غیرطبیعی و QRS باریک و متعاقباً مکث غیرجبرانی کوتاه شبیه‌سازی شده است."
+      });
+    }
+
+    if (selectedPresetId === "extrasystole_run") {
+      alerts.push({
+        title: "ران اکستراسیستول بطنی (Salvo / NSVT)",
+        color: "bg-red-100 border-red-300 text-red-900 font-bold",
+        desc: "۶ ضربان زودرس بطنی پیاپی (~۱۶۷/min) با فاصلهٔ جفت‌شدگی ثابتِ کوتاه (۰٫۴۲ ثانیه) و مکث جبرانی؛ برخلاف PVC منفرد نشانگر تحریک‌پذیری خطرناک بطن (درجه IVb لاون) است."
+      });
+    }
+
+    if (selectedPresetId === "parasystole") {
+      alerts.push({
+        title: "پاراسیستول بطنی (ران + ضربان ادغامی)",
+        color: "bg-purple-50 border-purple-300 text-purple-900 font-bold",
+        desc: "کانون بطنی مستقل با بلوک ورودی همراه با ران پاراسیستولی (فاصله جفت‌شدگی ۰٫۴۸s)، ضربان ادغامی (Fusion Beat) و زوج‌ضربان با فاصلهٔ متفاوت (۰٫۶۴s)."
+      });
+    }
+
+    if (p.bpm >= 150 && p.pAmplitude > 0 && (selectedPresetId === "tachycardia" || selectedPresetId === "nsr" || selectedPresetId === "custom")) {
+      alerts.push({
+        title: "ادغام موج P در موج T (سرعت بسیار بالا)",
+        color: "bg-sky-50 border-sky-300 text-sky-900 font-bold",
+        desc: "در سرعت بالای ۱۵۰ ضربه در دقیقه، بخش ایزوالکتریک TP حذف شده و موج P روی قله یا شیب نزولی موج T قبلی می‌افتد (نمای شبیه PSVT). برای تفکیک، سرعت کاغذ را روی ۵۰ mm/s قرار دهید."
       });
     }
 
@@ -340,7 +396,7 @@ export default function App() {
     <div dir="rtl" className="min-h-screen bg-slate-100 text-slate-800 flex flex-col font-sans">
       
       {/* Visual Header */}
-      <header className="bg-gradient-to-r from-blue-600 via-indigo-600 to-indigo-700 border-b-4 border-indigo-400 py-4 sm:py-6 px-3 sm:px-6 md:px-8 shadow-md" id="app-main-header">
+      <header className="bg-gradient-to-r from-blue-600 via-indigo-600 to-indigo-700 border-b-4 border-indigo-400 app-header-safe md:px-8 shadow-md" id="app-main-header">
         <div className="max-w-7xl mx-auto flex flex-row flex-wrap justify-between items-center gap-3">
           
           {/* Logo & Title */}
@@ -369,6 +425,32 @@ export default function App() {
 
         </div>
       </header>
+
+      {/* Primary View Switcher Bar */}
+      <nav className="bg-white/95 border-b border-slate-200 shadow-xs" aria-label="ناوبری بخش‌های اصلی">
+        <div className="max-w-7xl mx-auto px-4 sm:px-5 py-2.5 grid grid-cols-2 gap-2.5 sm:flex sm:items-center sm:gap-3">
+          <button
+            type="button"
+            id="nav-rhythm-view"
+            onClick={closeConduction}
+            aria-pressed={view === "main"}
+            className="min-h-[44px] px-4 py-2.5 rounded-xl border-2 border-blue-600 bg-blue-600 text-white font-extrabold text-xs sm:text-sm flex items-center justify-center gap-2 shadow-sm cursor-pointer transition-all hover:bg-blue-700"
+          >
+            <Activity size={18} className="shrink-0" />
+            <span>نمایش ریتم</span>
+          </button>
+          <button
+            type="button"
+            id="open-conduction-system"
+            onClick={openConduction}
+            aria-pressed={view === "conduction"}
+            className="min-h-[44px] px-4 py-2.5 rounded-xl border-2 border-indigo-300 bg-indigo-50 hover:bg-indigo-100 hover:border-indigo-500 text-indigo-950 font-extrabold text-xs sm:text-sm flex items-center justify-center gap-2 shadow-xs cursor-pointer transition-all"
+          >
+            <Network size={18} className="shrink-0 text-indigo-600" />
+            <span>سیستم گره‌ای و گردش خون</span>
+          </button>
+        </div>
+      </nav>
 
       {/* Main Container */}
       <main className="flex-1 max-w-7xl w-full mx-auto p-4 sm:p-5 grid grid-cols-1 lg:grid-cols-12 gap-5">
@@ -618,9 +700,9 @@ export default function App() {
                 
                 // Color mapping for rhythm severity status bar
                 let statusColor = "bg-indigo-500";
-                if (preset.id === "stemi_anterior" || preset.id === "stemi_inferior" || preset.id === "stemi_lateral" || preset.id === "stemi_posterior_isolated" || preset.id === "stemi_posterior_inferior" || preset.id === "nstemi" || preset.id === "vtach" || preset.id === "vfib" || preset.id === "vfib_fine") {
+                if (preset.id === "stemi_anterior" || preset.id === "stemi_inferior" || preset.id === "stemi_lateral" || preset.id === "stemi_posterior_isolated" || preset.id === "stemi_posterior_inferior" || preset.id === "nstemi" || preset.id === "vtach" || preset.id === "vfib" || preset.id === "vfib_fine" || preset.id === "sinus_arrest" || preset.id === "extrasystole_run") {
                   statusColor = "bg-red-500 animate-pulse";
-                } else if (preset.id === "afib" || preset.id === "t_wave_inversion" || preset.id === "first_degree_block") {
+                } else if (preset.id === "afib" || preset.id === "t_wave_inversion" || preset.id === "first_degree_block" || preset.id === "sinus_pause" || preset.id === "pac_run" || preset.id === "parasystole") {
                   statusColor = "bg-amber-500";
                 } else if (preset.id === "bradycardia" || preset.id === "tachycardia" || preset.id === "nsr") {
                   statusColor = "bg-blue-500";
@@ -655,13 +737,13 @@ export default function App() {
 
           {/* Quick interactive parameters checker / clinical details block */}
           {selectedPreset && (
-            <div className="bg-[#faf5ff] border-2 border-purple-300 rounded-xl p-6 shadow-sm flex-1 flex flex-col" id="rhythm-details-card">
+            <div className="bg-[#faf5ff] border-2 border-purple-300 rounded-xl p-6 shadow-sm flex flex-col" id="rhythm-details-card">
               <h4 className="text-purple-900 text-sm sm:text-base font-extrabold font-sans flex items-center gap-1.5 border-b border-purple-200 pb-2 mb-4">
                 <Clipboard size={18} className="text-[#ec4899]" />
                 شناسنامه و تفسیر دقیق ریتم: {selectedPreset.nameFarsi}
               </h4>
               
-              <div className="space-y-4 flex-1 flex flex-col justify-between">
+              <div className="space-y-4">
                 <div>
                   {/* Detailed Description */}
                   <div className="mb-3.5 bg-white p-3.5 rounded-lg border border-slate-200">
@@ -715,24 +797,6 @@ export default function App() {
 
       {/* Double Column interactive features tab lower section */}
       <section className="max-w-7xl w-full mx-auto p-4 sm:p-5 pt-0">
-        <button
-          type="button"
-          id="open-conduction-system"
-          onClick={openConduction}
-          className="w-full mb-5 text-right bg-gradient-to-l from-indigo-50 to-sky-50 border-2 border-indigo-300 hover:border-indigo-500 rounded-xl p-5 shadow-sm flex items-center gap-4 cursor-pointer transition-all min-h-[72px]"
-        >
-          <span className="w-12 h-12 shrink-0 rounded-full bg-indigo-600 text-white flex items-center justify-center shadow">
-            <Network size={24} />
-          </span>
-          <span className="flex-1 min-w-0">
-            <span className="block text-indigo-950 font-extrabold text-base sm:text-lg font-sans">تحلیل سیستم گره‌ای</span>
-            <span className="block text-slate-600 text-xs sm:text-sm font-semibold font-sans mt-1 leading-relaxed">
-              مشاهدهٔ انیمیشنی مسیر هدایت تکانه در قلب (گره SA، گره AV، هیس و شاخه‌ها) برای ریتم نرمال، آریتمی‌ها و بلوک‌های مهم
-            </span>
-          </span>
-          <span className="text-indigo-600 text-2xl font-black shrink-0" aria-hidden="true">‹</span>
-        </button>
-
         <div className="transition-all duration-200">
           <EducationalGuide />
         </div>
@@ -744,7 +808,7 @@ export default function App() {
       </footer>
 
       {/* Main Footer Info */}
-      <footer className="bg-slate-200 border-t border-slate-350 py-8 text-slate-800 font-sans" id="app-main-footer">
+      <footer className="bg-slate-200 border-t border-slate-350 pt-8 app-footer-safe text-slate-800 font-sans" id="app-main-footer">
         <div className="max-w-7xl mx-auto px-5 flex flex-col sm:flex-row justify-between items-center gap-6">
           <div className="flex flex-col sm:items-start gap-2 text-center sm:text-right">
             <span className="text-slate-700 font-extrabold text-sm sm:text-base flex items-center gap-2 justify-center sm:justify-start">
