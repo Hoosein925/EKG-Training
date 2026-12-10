@@ -21,6 +21,10 @@ interface HistoricBeat {
   noPWave?: boolean;
   isEscape?: boolean;
   isAshman?: boolean;
+  isPAC?: boolean;
+  isFusion?: boolean;
+  isParasystole?: boolean;
+  pMorphOverride?: number;
 }
 
 interface ECGVisualizerProps {
@@ -59,12 +63,23 @@ export default function ECGVisualizer({ parameters, rhythmName, rhythmNameEnglis
     lastBeepTimeRef.current = 0;
   }, [selectedLead, rhythmId, parameters.bpm, aberrancyType, axisDeviation, qWaveMimicMI]);
 
+  // Reset beat scheduler cleanly when switching rhythm presets
+  useEffect(() => {
+    timeRef.current = 0;
+    nextBeatTimeRef.current = 0;
+    beatTimesHistoryRef.current = [];
+    beatCounterRef.current = 0;
+    nextAshmanBeatRef.current = 20 + Math.floor(Math.random() * 10);
+    lastBeepTimeRef.current = 0;
+  }, [rhythmId]);
+
   // Simulation states
   const timeRef = useRef<number>(0);
   const lastTimeRef = useRef<number>(0);
   const nextBeatTimeRef = useRef<number>(0);
   const beatTimesHistoryRef = useRef<HistoricBeat[]>([]);
   const beatCounterRef = useRef<number>(0);
+  const nextAshmanBeatRef = useRef<number>(20 + Math.floor(Math.random() * 10));
   const lastBeepTimeRef = useRef<number>(0);
 
   // Store rolling data points for smooth scroll
@@ -440,6 +455,49 @@ export default function ECGVisualizer({ parameters, rhythmName, rhythmNameEnglis
     }
 
     const sssBeatCycleTimes = [0.3, 0.72, 1.18, 1.58, 2.05, 2.48, 2.95, 3.38, 3.82, 4.30, 4.75, 5.22, 5.70, 6.18, 10.2, 12.3, 13.9, 15.5, 17.1, 18.7];
+    // Atrial Extrasystole Run (PAC Run / Atrial Salvo): 2 sinus beats -> 6 consecutive rapid PACs (~158 bpm) -> incomplete pause -> sinus
+    const pacRunEvents: { time: number; kind: "sinus" | "pac" }[] = [
+      { time: 0.00, kind: "sinus" },
+      { time: 0.80, kind: "sinus" },
+      { time: 1.24, kind: "pac" },  // PAC #1 (fixed CI = 0.44s)
+      { time: 1.62, kind: "pac" },  // PAC #2 (+0.38s, ~158 bpm)
+      { time: 2.00, kind: "pac" },  // PAC #3
+      { time: 2.38, kind: "pac" },  // PAC #4
+      { time: 2.76, kind: "pac" },  // PAC #5
+      { time: 3.14, kind: "pac" },  // PAC #6
+      { time: 3.90, kind: "sinus" }, // non-compensatory pause, wraps cleanly at 4.70s
+    ];
+    // Extrasystole Run (Salvo / NSVT): 2 sinus beats + fixed short CI (0.42s) -> 6 consecutive rapid PVCs (167 bpm) -> compensatory pause -> sinus
+    const runEvents: { time: number; kind: "sinus" | "pvc" }[] = [
+      { time: 0.00, kind: "sinus" }, // QRS at 0.21s
+      { time: 0.80, kind: "sinus" }, // QRS at 1.01s
+      { time: 1.22, kind: "pvc" },   // PVC #1 (QRS at 1.43s, fixed short CI = 0.42s)
+      { time: 1.58, kind: "pvc" },   // PVC #2 (+0.36s = 167 bpm)
+      { time: 1.94, kind: "pvc" },   // PVC #3
+      { time: 2.30, kind: "pvc" },   // PVC #4
+      { time: 2.66, kind: "pvc" },   // PVC #5
+      { time: 3.02, kind: "pvc" },   // PVC #6 -> followed by compensatory pause
+      { time: 4.00, kind: "sinus" }, // QRS at 4.21s, wraps seamlessly at 4.80s
+    ];
+    // Pathologic Ventricular Parasystole over a 7.20s cycle:
+    // independent 1.44s protected ectopic focus firing a 3-beat Parasystolic Run (CI = 0.48s),
+    // an exact Fusion Beat (at 3*1.44s), and a 2-beat Parasystolic Couplet (CI = 0.64s)
+    const paraEvents: { time: number; kind: "sinus" | "para" | "fusion" | "blockedP" }[] = [
+      { time: 0.00, kind: "sinus" },    // QRS at 0.21s
+      { time: 0.48, kind: "para" },     // QRS at 0.69s (CI = 0.48s) - Run beat #1
+      { time: 0.80, kind: "blockedP" }, // Sinus P at 0.85s hits ventricular refractory period
+      { time: 0.84, kind: "para" },     // QRS at 1.05s (+0.36s) - Run beat #2
+      { time: 1.20, kind: "para" },     // QRS at 1.41s (+0.36s) - Run beat #3
+      { time: 1.60, kind: "sinus" },    // QRS at 1.81s
+      { time: 2.40, kind: "sinus" },    // QRS at 2.61s (intrinsic para at 2.13s falls in refractory period, no reset)
+      { time: 3.20, kind: "sinus" },    // QRS at 3.41s (intrinsic para at 3.57s falls in refractory period, no reset)
+      { time: 4.00, kind: "sinus" },    // QRS at 4.21s
+      { time: 4.80, kind: "fusion" },   // P at 4.85s, Fusion QRS at 5.01s (= 0.69 + 3*1.44s)
+      { time: 5.60, kind: "sinus" },    // QRS at 5.81s
+      { time: 6.24, kind: "para" },     // QRS at 6.45s (= 0.69 + 4*1.44s, varying CI = 0.64s) - Couplet beat #1
+      { time: 6.40, kind: "blockedP" }, // Sinus P at 6.45s hits refractory period
+      { time: 6.60, kind: "para" },     // QRS at 6.81s (+0.36s) - Couplet beat #2, wraps cleanly to 7.20s
+    ];
 
     for (let i = 0; i < pointsToGen; i++) {
       const t = timeRef.current - dt + (i / pointsToGen) * dt;
@@ -564,9 +622,9 @@ export default function ECGVisualizer({ parameters, rhythmName, rhythmNameEnglis
       else {
         // Atrial Flutter Sawtooth (F-waves)
         let flutterY = 0;
+        const flutterFreq = bpm >= 130 ? (bpm * 2) / 60 : 5.0; // در هدایت سریع ۲:۱، موج‌های دندانه‌اره‌ای خط پایه را بدون ایزوالکتریک پر می‌کنند
         if (rhythmId === "aflutter") {
-          // Atrial frequency typically 250-350 bpm. Here 5.3 Hz is ~318 bpm.
-          const fFreq = 5.3; 
+          const fFreq = flutterFreq;
           const phase = t * Math.PI * 2 * fFreq;
           
           // Smooth biological sawtooth wave using Fourier harmonics sum
@@ -638,6 +696,10 @@ export default function ECGVisualizer({ parameters, rhythmName, rhythmNameEnglis
         }
 
         // TRIGGER NEW VENTRICULAR BEAT
+        const paraCycleScale = 75 / Math.max(30, bpm);
+        const paraLoopLen = 7.20 * paraCycleScale;
+        const runLoopLen = 4.80 * paraCycleScale;
+        const pacRunLoopLen = 4.70 * paraCycleScale;
         if (rhythmId === "sss" && (nextBeatTimeRef.current === t || nextBeatTimeRef.current === 0)) {
           const currentCycleNum = Math.floor(t / 20.0);
           const cycleTime = t - currentCycleNum * 20.0;
@@ -649,6 +711,8 @@ export default function ECGVisualizer({ parameters, rhythmName, rhythmNameEnglis
             }
           }
           nextBeatTimeRef.current = currentCycleNum * 20.0 + nextLocalBeatTime;
+        } else if ((rhythmId === "parasystole" || rhythmId === "extrasystole_run" || rhythmId === "pac_run") && nextBeatTimeRef.current === 0) {
+          nextBeatTimeRef.current = t;
         } else if (nextBeatTimeRef.current === 0) {
           nextBeatTimeRef.current = t; // trigger immediately
         }
@@ -662,9 +726,13 @@ export default function ECGVisualizer({ parameters, rhythmName, rhythmNameEnglis
           let isDropped = false;
           let isPVC = false;
           let isAshman = false;
+          let isPAC = false;
+          let isFusion = false;
+          let isParasystole = false;
           let prInterval = parameters.prInterval;
           let noPWave = false;
           let isEscape = false;
+          let pMorphOverride: number | undefined = undefined;
           let sssBpm = bpm;
 
           if (rhythmId === "sss") {
@@ -694,6 +762,41 @@ export default function ECGVisualizer({ parameters, rhythmName, rhythmNameEnglis
               noPWave = false;
               sssBpm = 40;
             }
+          } else if (rhythmId === "extrasystole_run") {
+            const ev = runEvents[(cycleIndex - 1) % runEvents.length];
+            if (ev.kind === "pvc") {
+              isPVC = true;
+            }
+          } else if (rhythmId === "parasystole") {
+            const ev = paraEvents[(cycleIndex - 1) % paraEvents.length];
+            if (ev.kind === "para") {
+              isPVC = true;
+              isParasystole = true;
+            } else if (ev.kind === "fusion") {
+              isFusion = true;
+              isParasystole = true;
+            } else if (ev.kind === "blockedP") {
+              isDropped = true;
+            }
+          } else if (rhythmId === "sinus_arrest") {
+            if (cycleIndex % 4 === 3) {
+              isEscape = true;
+              noPWave = true;
+              prInterval = 0.08;
+            }
+          } else if (rhythmId === "pac_run") {
+            const ev = pacRunEvents[(cycleIndex - 1) % pacRunEvents.length];
+            if (ev.kind === "pac") {
+              isPAC = true;
+              prInterval = Math.max(0.11, parameters.prInterval * 0.85);
+              pMorphOverride = -0.55;
+            }
+          } else if (rhythmId === "pac") {
+            if (cycleIndex % 4 === 3) {
+              isPAC = true;
+              prInterval = Math.max(0.11, parameters.prInterval * 0.85);
+              pMorphOverride = -0.55;
+            }
           } else {
             if (rhythmId === "mobitz_1") {
               const stepIndex = cycleIndex % 4;
@@ -718,27 +821,75 @@ export default function ECGVisualizer({ parameters, rhythmName, rhythmNameEnglis
           let actualDuration = baseDuration;
 
           if (rhythmId === "afib") {
-            const step = cycleIndex % 8;
-            if (step === 2) {
-              // Long interval (R-R before Ashman beat is prolonged)
-              actualDuration = baseDuration * 1.55;
-            } else if (step === 3) {
-              // Short interval (R-R right before Ashman beat is short)
-              actualDuration = baseDuration * 0.52;
-            } else if (step === 4) {
-              // This beat at the end of the short cycle is aberrantly conducted (Ashman phenomenon)
-              isAshman = true;
-              const randFactor = 0.6 + Math.random() * 0.4;
-              actualDuration = baseDuration * randFactor;
+            const rvrTightness = bpm > 115 ? Math.min(1, (bpm - 115) / 75) : 0;
+            const allowAshman = bpm < 165;
+            if (allowAshman && cycleIndex === nextAshmanBeatRef.current - 2) {
+              // Long cycle before short cycle (Ashman setup)
+              actualDuration = baseDuration * (1.58 - 0.35 * rvrTightness);
+            } else if (allowAshman && cycleIndex === nextAshmanBeatRef.current - 1) {
+              // Short cycle terminating in aberrant conduction
+              actualDuration = baseDuration * (0.52 + 0.14 * rvrTightness);
             } else {
-              const randFactor = 0.58 + Math.random() * 0.82; 
-              actualDuration = baseDuration * randFactor;
+              if (cycleIndex >= nextAshmanBeatRef.current) {
+                if (allowAshman) {
+                  isAshman = true;
+                }
+                nextAshmanBeatRef.current = cycleIndex + 20 + Math.floor(Math.random() * 14);
+              }
+              const minFactor = 0.58 + 0.33 * rvrTightness;
+              const span = 0.84 * (1 - 0.78 * rvrTightness);
+              actualDuration = baseDuration * (minFactor + Math.random() * span);
             }
           } else if (rhythmId === "aflutter") {
-            const flutterPeriod = 1.0 / 5.3; 
+            const flutterPeriod = 1.0 / flutterFreq;
             const targetPeriod = 60 / bpm;
-            const ratio = Math.max(2, Math.min(8, Math.round(targetPeriod / flutterPeriod)));
+            const ratio = bpm >= 130 ? 2 : Math.max(2, Math.min(8, Math.round(targetPeriod / flutterPeriod)));
             actualDuration = ratio * flutterPeriod;
+          } else if (rhythmId === "sinus_pause") {
+            // Sudden transient SA pause (~2.25x baseline P-P, NOT an integer multiple)
+            if (cycleIndex % 3 === 2) {
+              actualDuration = baseDuration * 2.25;
+            }
+          } else if (rhythmId === "sinus_arrest") {
+            if (cycleIndex % 4 === 2) {
+              // Prolonged SA arrest (>3.0s) before junctional escape beat rescues
+              actualDuration = Math.max(3.1, baseDuration * 3.9);
+            } else if (cycleIndex % 4 === 3) {
+              actualDuration = Math.max(0.95, baseDuration * 1.15);
+            }
+          } else if (rhythmId === "pac") {
+            const nextCycleIndex = cycleIndex + 1;
+            if (nextCycleIndex % 4 === 3) {
+              // Premature coupling interval
+              actualDuration = baseDuration * 0.60;
+            } else if (cycleIndex % 4 === 3) {
+              // Non-compensatory (incomplete) pause after SA reset
+              actualDuration = baseDuration * 1.18;
+            }
+          } else if (rhythmId === "pac_run") {
+            const curIdx = (cycleIndex - 1) % pacRunEvents.length;
+            const nextIdx = cycleIndex % pacRunEvents.length;
+            if (nextIdx > curIdx) {
+              actualDuration = (pacRunEvents[nextIdx].time - pacRunEvents[curIdx].time) * paraCycleScale;
+            } else {
+              actualDuration = pacRunLoopLen - pacRunEvents[curIdx].time * paraCycleScale;
+            }
+          } else if (rhythmId === "extrasystole_run") {
+            const curIdx = (cycleIndex - 1) % runEvents.length;
+            const nextIdx = cycleIndex % runEvents.length;
+            if (nextIdx > curIdx) {
+              actualDuration = (runEvents[nextIdx].time - runEvents[curIdx].time) * paraCycleScale;
+            } else {
+              actualDuration = runLoopLen - runEvents[curIdx].time * paraCycleScale;
+            }
+          } else if (rhythmId === "parasystole") {
+            const curIdx = (cycleIndex - 1) % paraEvents.length;
+            const nextIdx = cycleIndex % paraEvents.length;
+            if (nextIdx > curIdx) {
+              actualDuration = (paraEvents[nextIdx].time - paraEvents[curIdx].time) * paraCycleScale;
+            } else {
+              actualDuration = paraLoopLen - paraEvents[curIdx].time * paraCycleScale;
+            }
           } else if (parameters.isIrregular && rhythmId !== "pvc" && rhythmId !== "mobitz_1" && rhythmId !== "mobitz_2") {
             const randomVariance = (Math.random() - 0.45) * 0.45;
             actualDuration = baseDuration * (1 + randomVariance);
@@ -783,10 +934,14 @@ export default function ECGVisualizer({ parameters, rhythmName, rhythmNameEnglis
             prInterval,
             noPWave,
             isEscape,
-            isAshman
+            isAshman,
+            isPAC,
+            isFusion,
+            isParasystole,
+            pMorphOverride,
           });
 
-          if (beatTimesHistoryRef.current.length > 8) {
+          if (beatTimesHistoryRef.current.length > 10) {
             beatTimesHistoryRef.current.shift();
           }
 
@@ -801,6 +956,12 @@ export default function ECGVisualizer({ parameters, rhythmName, rhythmNameEnglis
                                 rhythmId === "afib" || 
                                 rhythmId === "sss" || 
                                 rhythmId === "pvc" || 
+                                rhythmId === "extrasystole_run" || 
+                                rhythmId === "pac" || 
+                                rhythmId === "pac_run" || 
+                                rhythmId === "parasystole" || 
+                                rhythmId === "sinus_pause" || 
+                                rhythmId === "sinus_arrest" || 
                                 rhythmId === "complete_block" || 
                                 rhythmId === "mobitz_1" || 
                                 rhythmId === "mobitz_2" || 
@@ -877,14 +1038,14 @@ export default function ECGVisualizer({ parameters, rhythmName, rhythmNameEnglis
               pWidth = 0.082 * rt;
             }
 
-            const scaledPr = beat.prInterval * Math.sqrt(rt);
+            const scaledPr = beat.prInterval * Math.max(0.84, Math.pow(rt, 0.25));
             const qrsStart = 0.05 + scaledPr;
             
             const isBeatAshman = !!beat.isAshman;
             const isBeatV1V2RBBB = isV1V2RBBB || (isBeatAshman && ["V1", "V2"].includes(selectedLead));
             const isBeatLateralRBBB = isLateralRBBB || (isBeatAshman && !["V1", "V2"].includes(selectedLead));
 
-            let customQrsDuration = beat.isPVC ? 0.16 : (rhythmId === "hyperkalemia" ? 0.13 : parameters.qrsDuration);
+            let customQrsDuration = beat.isPVC ? 0.16 : beat.isFusion ? 0.12 : (rhythmId === "hyperkalemia" ? 0.13 : parameters.qrsDuration);
             if (isBeatAshman) {
               customQrsDuration = 0.185; // Widened QRS for Ashman aberrant beat
             } else if (aberrancyType === "rbbb" || aberrancyType === "lbbb") {
@@ -894,6 +1055,8 @@ export default function ECGVisualizer({ parameters, rhythmName, rhythmNameEnglis
             let customStLevel = parameters.stLevel;
             let customTVolume = (beat.isPVC || rhythmId === "ivr" || rhythmId === "aivr")
               ? -1.5 * qrsSign
+              : beat.isFusion
+              ? -0.45 * qrsSign
               : (rhythmId === "hyperkalemia" ? 2.4 : parameters.tAmplitude * tAmpMult);
 
             if (rhythmId === "lvh") {
@@ -939,7 +1102,10 @@ export default function ECGVisualizer({ parameters, rhythmName, rhythmNameEnglis
             let remainingST_T = (parameters.qtInterval !== undefined ? (parameters.qtInterval - qrsDur) : 0.26);
             if (remainingST_T < 0.05) remainingST_T = 0.05;
 
-            let stDur = (parameters.qtInterval !== undefined ? remainingST_T * 0.30 : 0.08) * rt;
+            let stDur =
+              parameters.qtInterval !== undefined
+                ? remainingST_T * 0.30 * rt
+                : Math.max(0.032, 0.08 * Math.pow(rt, 0.65));
             if (rhythmId === "hypercalcemia") {
               stDur = 0.01;
             } else if (rhythmId === "hypocalcemia") {
@@ -947,13 +1113,18 @@ export default function ECGVisualizer({ parameters, rhythmName, rhythmNameEnglis
             }
 
             const tStart = qrsEnd + stDur;
-            const tDur = (rhythmId === "hyperkalemia" 
-              ? 0.12 
-              : (parameters.qtInterval !== undefined ? remainingST_T * 0.70 : 0.18)) * rt;
+            const tDur =
+              rhythmId === "hyperkalemia"
+                ? 0.12 * rt
+                : parameters.qtInterval !== undefined
+                ? remainingST_T * 0.70 * rt
+                : Math.max(0.115, 0.18 * Math.pow(rt, 0.58));
             const tEnd = tStart + tDur;
 
             let pMorphology = 1.0;
-            if (rhythmId === "mat") {
+            if (beat.pMorphOverride !== undefined) {
+              pMorphology = beat.pMorphOverride;
+            } else if (rhythmId === "mat") {
               pMorphology = Math.sin(beat.cycleIndex * 2.3);
             } else if (rhythmId === "wap") {
               pMorphology = Math.sin(beat.cycleIndex * 1.5);
@@ -967,7 +1138,15 @@ export default function ECGVisualizer({ parameters, rhythmName, rhythmNameEnglis
             if (u >= qrsStart && u < qrsEnd) {
               label = beat.isAshman 
                 ? "Ashman Beat (بیت اشمن)" 
-                : (beat.isPVC ? "PVC (ضربان زودرس بطنی)" : (rhythmId === "ivr" ? "IVR QRS (فرار بطنی)" : (rhythmId === "aivr" ? "AIVR QRS (بطنی تند)" : (rhythmId === "wpw" ? "Delta / QRS" : "QRS"))));
+                : beat.isFusion
+                ? "Fusion Beat (ضربان ادغامی)"
+                : beat.isParasystole
+                ? "Parasystole (پاراسیستول)"
+                : beat.isPAC
+                ? (rhythmId === "pac_run" ? "PAC (ران دهلیزی)" : "PAC (انقباض زودرس دهلیزی)")
+                : beat.isEscape
+                ? "Escape Beat (ضربان فرار)"
+                : (beat.isPVC ? (rhythmId === "extrasystole_run" ? "Extrasystole Run (ران PVC)" : "PVC (ضربان زودرس بطنی)") : (rhythmId === "ivr" ? "IVR QRS (فرار بطنی)" : (rhythmId === "aivr" ? "AIVR QRS (بطنی تند)" : (rhythmId === "wpw" ? "Delta / QRS" : "QRS"))));
             }
 
             // 1. P Wave
@@ -991,6 +1170,9 @@ export default function ECGVisualizer({ parameters, rhythmName, rhythmNameEnglis
               } else if (rhythmId === "rae") {
                 const peakedVal = Math.pow(Math.sin(Math.PI * ratio), 1.7);
                 beatDeflections += pBase * peakedVal * 70;
+              } else if (beat.isPAC) {
+                const pacP = 0.75 * Math.sin(Math.PI * ratio) - 0.65 * Math.sin(2 * Math.PI * ratio);
+                beatDeflections += 0.18 * parameters.pAmplitude * pacP * 70;
               } else {
                 beatDeflections += pBase * Math.pow(Math.sin(Math.PI * ratio), 1.25) * 70;
               }
@@ -1003,6 +1185,8 @@ export default function ECGVisualizer({ parameters, rhythmName, rhythmNameEnglis
                 } else {
                   label = "P";
                 }
+              } else if (beat.isPAC) {
+                label = "P'";
               } else {
                 label = "P";
               }
@@ -1025,7 +1209,22 @@ export default function ECGVisualizer({ parameters, rhythmName, rhythmNameEnglis
                   } else {
                     qrsWave = linearInterpolate(r2, jVal, (d - L * 0.8) / (L * 0.2));
                   }
-                } 
+                } else if (beat.isFusion) {
+                  // Hybrid Fusion Beat morphology (intermediate width & notched peak between sinus & ectopic)
+                  const qVal = -0.08 * qrsSign * qrsAmpMult;
+                  const r1 = 1.55 * qrsSign * qrsAmpMult;
+                  const sVal = -0.35 * qrsSign * qrsAmpMult;
+                  const jVal = customStLevel * 0.08 * stModifier;
+                  if (d < L * 0.15) {
+                    qrsWave = linearInterpolate(0, qVal, d / (L * 0.15));
+                  } else if (d < L * 0.50) {
+                    qrsWave = linearInterpolate(qVal, r1, (d - L * 0.15) / (L * 0.35));
+                  } else if (d < L * 0.78) {
+                    qrsWave = linearInterpolate(r1, sVal, (d - L * 0.50) / (L * 0.28));
+                  } else {
+                    qrsWave = linearInterpolate(sVal, jVal, (d - L * 0.78) / (L * 0.22));
+                  }
+                }
                 else if (isBeatV1V2RBBB) {
                   const r1 = 0.45 * qrsAmpMult;  
                   const s1 = -0.25 * qrsAmpMult; 
@@ -1561,7 +1760,7 @@ export default function ECGVisualizer({ parameters, rhythmName, rhythmNameEnglis
     ctx.restore();
 
     // Draw clinical Labels for P, QRS, T (ONLY when isPlaying is false - i.e. monitor is frozen)
-    if (showLabels && !isPlaying && (rhythmId === "aflutter" || rhythmId === "afib" || rhythmId === "mat" || rhythmId === "wap" || (!parameters.isIrregular && parameters.bpm > 0 && parameters.bpm < 140))) {
+    if (showLabels && !isPlaying && (rhythmId === "aflutter" || rhythmId === "afib" || rhythmId === "mat" || rhythmId === "wap" || rhythmId === "sinus_pause" || rhythmId === "sinus_arrest" || rhythmId === "pac" || rhythmId === "pac_run" || rhythmId === "parasystole" || rhythmId === "extrasystole_run" || rhythmId === "pvc" || (!parameters.isIrregular && parameters.bpm > 0 && parameters.bpm < 140))) {
       ctx.fillStyle = useOscilloscopeTheme ? "#10b981" : "#b91c1c";
       ctx.font = "bold 11px system-ui, Vazirmatn";
       ctx.textAlign = "center";
@@ -1578,7 +1777,7 @@ export default function ECGVisualizer({ parameters, rhythmName, rhythmNameEnglis
         let labelKey = labelStr;
         if (labelStr.includes("Ashman")) {
           labelKey = "Ashman";
-        } else if (labelStr.includes("PVC")) {
+        } else if (labelStr.includes("PVC") || labelStr.includes("Extrasystole") || labelStr.includes("Parasystole") || labelStr.includes("Fusion") || labelStr.includes("PAC") || labelStr.includes("Escape")) {
           labelKey = "PVC";
         } else if (labelStr.includes("Delta") || labelStr.includes("QRS")) {
           labelKey = "QRS";
@@ -1587,7 +1786,7 @@ export default function ECGVisualizer({ parameters, rhythmName, rhythmNameEnglis
         }
 
         const lastTime = lastLabeledTimeOf[labelKey] || 0;
-        const minSpacing = labelStr === "F" ? 0.16 : (labelKey === "Ashman" ? 0.25 : 0.45);
+        const minSpacing = labelStr === "F" ? 0.16 : (labelKey === "Ashman" ? 0.25 : (labelKey === "PVC" ? 0.28 : 0.45));
 
         if (p.x - lastTime > minSpacing) {
           // coordinate
@@ -1661,6 +1860,8 @@ export default function ECGVisualizer({ parameters, rhythmName, rhythmNameEnglis
     pointsRef.current = [];
     nextBeatTimeRef.current = 0;
     beatTimesHistoryRef.current = [];
+    beatCounterRef.current = 0;
+    nextAshmanBeatRef.current = 20 + Math.floor(Math.random() * 10);
   };
 
   return (
