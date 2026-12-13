@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useMemo } from "react";
 import { rhythms } from "./data/ecgPresets";
 import { ECGParameters, RhythmPreset } from "./types";
 import ECGVisualizer from "./components/ECGVisualizer";
@@ -19,8 +19,49 @@ import {
   UserPlus,
   Clock,
   Calendar,
-  Network
+  Network,
+  Search,
+  X
 } from "lucide-react";
+
+const normalizeSearchText = (text: string) =>
+  text
+    .toLowerCase()
+    .replace(/\u200c/g, "")
+    .replace(/ي/g, "ی")
+    .replace(/ك/g, "ک")
+    .replace(/\s+/g, " ")
+    .trim();
+
+function LiveFooterClock() {
+  const [currentTime, setCurrentTime] = useState<Date>(() => new Date());
+
+  useEffect(() => {
+    const timer = setInterval(() => {
+      setCurrentTime(new Date());
+    }, 1000);
+    return () => clearInterval(timer);
+  }, []);
+
+  return (
+    <div className="flex flex-wrap gap-3 justify-center sm:justify-start" id="footer-live-clock">
+      {/* Date Block */}
+      <div className="flex items-center gap-2 bg-[#f1f5f9] border border-slate-400 px-4 py-2.5 rounded-lg shadow-sm">
+        <Calendar size={18} className="text-blue-650" />
+        <span className="text-slate-800 font-black text-sm sm:text-base leading-none">
+          {currentTime.toLocaleDateString("fa-IR", { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })}
+        </span>
+      </div>
+      {/* Time Block */}
+      <div className="flex items-center gap-2 bg-[#f1f5f9] border border-slate-400 px-4 py-2.5 rounded-lg shadow-sm">
+        <Clock size={18} className="text-[#ec4899]" />
+        <span className="text-slate-800 font-black text-sm sm:text-base font-mono tracking-wider leading-none">
+          {currentTime.toLocaleTimeString("fa-IR")}
+        </span>
+      </div>
+    </div>
+  );
+}
 
 export default function App() {
   // Selected preset rhythm (defaults to Normal Sinus Rhythm)
@@ -39,9 +80,20 @@ export default function App() {
     isIrregular: false
   });
 
-  // Modal and clock states
+  // Modal and search states
   const [isAboutOpen, setIsAboutOpen] = useState<boolean>(false);
-  const [currentTime, setCurrentTime] = useState<Date>(new Date());
+  const [presetSearch, setPresetSearch] = useState<string>("");
+
+  const filteredRhythms = useMemo(() => {
+    const query = normalizeSearchText(presetSearch);
+    if (!query) return rhythms;
+    return rhythms.filter((preset) => {
+      const haystack = normalizeSearchText(
+        `${preset.nameFarsi} ${preset.nameEnglish} ${preset.description}`
+      );
+      return haystack.includes(query);
+    });
+  }, [presetSearch]);
 
   // Page switching (main simulator <-> conduction system page); always boot on main page
   const [view, setView] = useState<"main" | "conduction">("main");
@@ -70,13 +122,6 @@ export default function App() {
     setView("main");
     window.scrollTo(0, 0);
   };
-
-  useEffect(() => {
-    const timer = setInterval(() => {
-      setCurrentTime(new Date());
-    }, 1000);
-    return () => clearInterval(timer);
-  }, []);
 
   // Keep slider parameters in sync when selecting a preset
   const selectPreset = (preset: RhythmPreset) => {
@@ -684,10 +729,37 @@ export default function App() {
           
           {/* Preset Rhythms Sidebar Card */}
           <div className="bg-[#f0f7ff] border-2 border-sky-300 rounded-xl p-5 shadow-sm" id="preset-selectors-card">
-            <h3 className="text-sky-900 font-extrabold text-sm sm:text-base md:text-lg font-sans pb-3 border-b border-sky-200 mb-4 flex items-center gap-2">
-              <Activity className="text-blue-600 animate-pulse" size={18} />
-              ریتم‌های پیش‌فرض بالینی و بیماری‌ها
-            </h3>
+            <div className="pb-3 border-b border-sky-200 mb-4 flex flex-wrap items-center justify-between gap-2.5">
+              <h3 className="text-sky-900 font-extrabold text-sm sm:text-base font-sans flex items-center gap-2">
+                <Activity className="text-blue-600 animate-pulse shrink-0" size={18} />
+                <span>ریتم‌های پیش‌فرض بالینی و بیماری‌ها</span>
+              </h3>
+
+              <div className="relative flex-1 min-w-[155px] sm:max-w-[190px]">
+                <Search
+                  size={15}
+                  className="text-sky-600 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none"
+                />
+                <input
+                  type="text"
+                  value={presetSearch}
+                  onChange={(e) => setPresetSearch(e.target.value)}
+                  placeholder="جستجوی ریتم..."
+                  aria-label="جستجوی ریتم‌های پیش‌فرض و بیماری‌ها"
+                  className="w-full bg-white/95 border border-sky-300 focus:border-blue-500 focus:ring-2 focus:ring-blue-200 rounded-lg pr-8 pl-7 py-1.5 text-xs font-sans font-semibold text-slate-800 placeholder:text-slate-400 outline-none transition-all"
+                />
+                {presetSearch && (
+                  <button
+                    type="button"
+                    onClick={() => setPresetSearch("")}
+                    aria-label="پاک کردن جستجو"
+                    className="absolute left-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 cursor-pointer"
+                  >
+                    <X size={14} />
+                  </button>
+                )}
+              </div>
+            </div>
 
             <p className="text-slate-600 text-sm leading-relaxed mb-4 font-sans font-semibold">
               برای دیدن سریع و شبیه‌سازی الگوهای پاتولوژیک کلاسیک روی دکمه‌های زیر کلیک کنید:
@@ -695,43 +767,58 @@ export default function App() {
 
             {/* List of presets with beautiful styles */}
             <div className="space-y-2.5 max-h-[350px] overflow-y-auto pr-1" id="presets-list-scroll">
-              {rhythms.map((preset) => {
-                const isActive = selectedPresetId === preset.id;
-                
-                // Color mapping for rhythm severity status bar
-                let statusColor = "bg-indigo-500";
-                if (preset.id === "stemi_anterior" || preset.id === "stemi_inferior" || preset.id === "stemi_lateral" || preset.id === "stemi_posterior_isolated" || preset.id === "stemi_posterior_inferior" || preset.id === "nstemi" || preset.id === "vtach" || preset.id === "vfib" || preset.id === "vfib_fine" || preset.id === "sinus_arrest" || preset.id === "extrasystole_run") {
-                  statusColor = "bg-red-500 animate-pulse";
-                } else if (preset.id === "afib" || preset.id === "t_wave_inversion" || preset.id === "first_degree_block" || preset.id === "sinus_pause" || preset.id === "pac_run" || preset.id === "parasystole") {
-                  statusColor = "bg-amber-500";
-                } else if (preset.id === "bradycardia" || preset.id === "tachycardia" || preset.id === "nsr") {
-                  statusColor = "bg-blue-500";
-                }
-
-                return (
+              {filteredRhythms.length === 0 ? (
+                <div className="text-center py-6 px-3 bg-white/80 rounded-lg border border-sky-200">
+                  <p className="text-xs sm:text-sm text-slate-600 font-sans font-bold mb-2">
+                    ریتم یا بیماری با این عبارت پیدا نشد.
+                  </p>
                   <button
-                    key={preset.id}
-                    id={`preset-btn-${preset.id}`}
-                    onClick={() => selectPreset(preset)}
-                    className={`w-full text-right p-3.5 rounded-lg border transition-all text-xs sm:text-sm flex flex-col gap-1 cursor-pointer ${
-                      isActive 
-                        ? "border-blue-500 bg-blue-100/90 text-blue-900 shadow-sm" 
-                        : "border-slate-350 bg-white/70 text-slate-700 hover:bg-white hover:text-slate-950 hover:shadow-xs"
-                    }`}
+                    type="button"
+                    onClick={() => setPresetSearch("")}
+                    className="text-xs font-sans font-bold text-blue-600 hover:text-blue-800 underline cursor-pointer"
                   >
-                    <div className="flex justify-between items-center w-full">
-                      <div className="flex items-center gap-1.5">
-                        <span className={`w-2 h-2 rounded-full ${statusColor}`} />
-                        <span className={`font-bold font-sans ${isActive ? 'text-blue-950' : 'text-slate-800'}`}>{preset.nameFarsi}</span>
-                      </div>
-                      {isActive && <Check size={14} className="text-blue-600 block" />}
-                    </div>
-
-                    <span className="text-xs font-bold font-mono text-slate-500 leading-none mr-3.5 uppercase">{preset.nameEnglish}</span>
-                    <p className="text-xs sm:text-[13px] text-slate-700 leading-normal mr-3.5 mt-1 line-clamp-2 font-sans font-semibold">{preset.description}</p>
+                    نمایش همهٔ ریتم‌ها
                   </button>
-                );
-              })}
+                </div>
+              ) : (
+                filteredRhythms.map((preset) => {
+                  const isActive = selectedPresetId === preset.id;
+
+                  // Color mapping for rhythm severity status bar
+                  let statusColor = "bg-indigo-500";
+                  if (preset.id === "stemi_anterior" || preset.id === "stemi_inferior" || preset.id === "stemi_lateral" || preset.id === "stemi_posterior_isolated" || preset.id === "stemi_posterior_inferior" || preset.id === "nstemi" || preset.id === "vtach" || preset.id === "vfib" || preset.id === "vfib_fine" || preset.id === "sinus_arrest" || preset.id === "extrasystole_run") {
+                    statusColor = "bg-red-500 animate-pulse";
+                  } else if (preset.id === "afib" || preset.id === "t_wave_inversion" || preset.id === "first_degree_block" || preset.id === "sinus_pause" || preset.id === "pac_run" || preset.id === "parasystole") {
+                    statusColor = "bg-amber-500";
+                  } else if (preset.id === "bradycardia" || preset.id === "tachycardia" || preset.id === "nsr") {
+                    statusColor = "bg-blue-500";
+                  }
+
+                  return (
+                    <button
+                      key={preset.id}
+                      id={`preset-btn-${preset.id}`}
+                      onClick={() => selectPreset(preset)}
+                      className={`w-full text-right p-3.5 rounded-lg border transition-all text-xs sm:text-sm flex flex-col gap-1 cursor-pointer ${
+                        isActive 
+                          ? "border-blue-500 bg-blue-100/90 text-blue-900 shadow-sm" 
+                          : "border-slate-350 bg-white/70 text-slate-700 hover:bg-white hover:text-slate-950 hover:shadow-xs"
+                      }`}
+                    >
+                      <div className="flex justify-between items-center w-full">
+                        <div className="flex items-center gap-1.5">
+                          <span className={`w-2 h-2 rounded-full ${statusColor}`} />
+                          <span className={`font-bold font-sans ${isActive ? 'text-blue-950' : 'text-slate-800'}`}>{preset.nameFarsi}</span>
+                        </div>
+                        {isActive && <Check size={14} className="text-blue-600 block" />}
+                      </div>
+
+                      <span className="text-xs font-bold font-mono text-slate-500 leading-none mr-3.5 uppercase">{preset.nameEnglish}</span>
+                      <p className="text-xs sm:text-[13px] text-slate-700 leading-normal mr-3.5 mt-1 line-clamp-2 font-sans font-semibold">{preset.description}</p>
+                    </button>
+                  );
+                })
+              )}
             </div>
           </div>
 
@@ -815,22 +902,7 @@ export default function App() {
               <span className="w-2.5 h-2.5 rounded-full bg-blue-600 animate-pulse border border-blue-200"></span>
               ساعت و تاریخ امروز سیستم:
             </span>
-            <div className="flex flex-wrap gap-3 justify-center sm:justify-start" id="footer-live-clock">
-              {/* Date Block */}
-              <div className="flex items-center gap-2 bg-[#f1f5f9] border border-slate-400 px-4 py-2.5 rounded-lg shadow-sm">
-                <Calendar size={18} className="text-blue-650" />
-                <span className="text-slate-800 font-black text-sm sm:text-base leading-none">
-                  {currentTime.toLocaleDateString("fa-IR", { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })}
-                </span>
-              </div>
-              {/* Time Block */}
-              <div className="flex items-center gap-2 bg-[#f1f5f9] border border-slate-400 px-4 py-2.5 rounded-lg shadow-sm">
-                <Clock size={18} className="text-[#ec4899]" />
-                <span className="text-slate-800 font-black text-sm sm:text-base font-mono tracking-wider leading-none">
-                  {currentTime.toLocaleTimeString("fa-IR")}
-                </span>
-              </div>
-            </div>
+            <LiveFooterClock />
           </div>
           
           <div className="flex flex-col items-center sm:items-end gap-2">
