@@ -172,6 +172,45 @@ export function getCirculationSummary(scenarioId: string, bpm: number): Circulat
     };
   }
 
+  if (scenarioId === "wap") {
+    return {
+      status: "normal",
+      cardiacOutputPct: 95,
+      coLabel: "۹۵٪ (ضربان زیر ۱۰۰ با هم‌زمانی دهلیز و بطن)",
+      brainPerfPct: 96,
+      brainLabel: "طبیعی",
+      kidneyPerfPct: 94,
+      kidneyLabel: "طبیعی",
+      pulseLabel: "نامنظم خفیف ولی با حجم ضربه‌ای مطلوب",
+      atrialStasis: false,
+      flowBase: 0.94,
+      pulseStrength: 0.94,
+      explanation:
+        "در ضربان‌ساز سرگردان دهلیزی (WAP)، اگرچه کانون ضربان‌ساز بین نقاط مختلف دهلیز جابه‌جا می‌شود، اما پیش از هر بطن یک انقباض مؤثر دهلیزی رخ می‌دهد و ریت زیر ۱۰۰ باقی می‌ماند؛ بنابراین پرفیوژن مغز و کلیه‌ها کاملاً مطلوب است.",
+    };
+  }
+
+  if (scenarioId === "mat") {
+    const isVeryFast = bpm >= 150;
+    const co = isVeryFast ? Math.max(58, Math.round(92 - (bpm - 130) * 0.45)) : 86;
+    return {
+      status: isVeryFast ? "low" : "mild",
+      cardiacOutputPct: co,
+      coLabel: isVeryFast ? `${co}٪ (کاهش پرشدگی در ریت تند و نامنظم)` : `${co}٪ (تاکیکاردی نامنظم با انقباض دهلیزی برقرار)`,
+      brainPerfPct: isVeryFast ? co + 2 : 90,
+      brainLabel: isVeryFast ? "کاهش نسبی (سبکی سر و تنگی نفس)" : "نزدیک به طبیعی",
+      kidneyPerfPct: isVeryFast ? co - 4 : 85,
+      kidneyLabel: isVeryFast ? "کاهش جریان در ضربان بسیار سریع" : "کاهش خفیف به‌علت نامنظمی R-R",
+      pulseLabel: "کاملاً نامنظم و سریع (شبیه AFib در سرعت بالا)",
+      atrialStasis: false,
+      flowBase: isVeryFast ? 0.58 : 0.8,
+      pulseStrength: isVeryFast ? 0.68 : 0.86,
+      explanation: isVeryFast
+        ? "در MAT سریع (>۱۵۰/min)، فواصل R-R نامنظم و بسیار کوتاه اجازهٔ پر شدن کامل بطن را نمی‌دهند و از نظر همودینامیک و نبض نامنظم بسیار شبیه AFib تند عمل می‌کند."
+        : "در MAT با ریت ۱۰۱ تا ۱۴۵، انقباض دهلیزی همچنان پیش از بطن انجام می‌شود (برخلاف AFib)، اما تند و نامنظم بودن ضربان‌ها اندکی برون‌ده را پایین می‌آورد.",
+    };
+  }
+
   if (scenarioId === "avnrt" || scenarioId === "atach" || scenarioId === "sinus_tachy") {
     const isVeryFast = bpm >= 150;
     const co = isVeryFast ? Math.max(62, Math.round(96 - (bpm - 125) * 0.55)) : 94;
@@ -778,6 +817,77 @@ export const TREATMENT_PLANS: Record<string, ScenarioTreatmentPlan> = {
           targetBpm: 75,
           outcomeTitle: "ختم فوری SVT با کاردیوورژن هماهنگ",
           outcomeDesc: "مدار بازورودی متوقف شد و برون‌ده قلبی و خون‌رسانی مغز فوراً به ۱۰۰٪ بازگشت.",
+        },
+      },
+    ],
+  },
+
+  wap: {
+    supportsStabilityToggle: false,
+    cautionNote:
+      "ضربان‌ساز سرگردان دهلیزی (WAP) ریتمی خوش‌خیم است و به شوک الکتریکی یا داروی تهاجمی نیاز ندارد؛ تنها در صورت علامت یا زمینهٔ ریوی، اصلاح اکسیژن/الکترولیت انجام می‌شود و در صورت عبور ریت از ۱۰۰ وارد MAT می‌گردد.",
+    options: [
+      {
+        id: "wap_cause",
+        label: "اصلاح هایپوکسی، کاهش تون واگ یا بررسی دیژیتال",
+        category: "supportive",
+        strategyLabel: "درمان علل زمینه‌ای",
+        priorityWhenStable: true,
+        summary: "تثبیت گره سینوسی و کاهش تحریک‌پذیری کانون‌های فرعی دهلیزی.",
+        effect: {
+          targetScenarioId: "nsr",
+          targetBpm: 74,
+          outcomeTitle: "تثبیت فرماندهی گره SA (بازگشت به NSR)",
+          outcomeDesc: "کانون‌های سرگردان آرام شدند و تمام ضربان‌ها با موج P یکنواخت از گره سینوسی هدایت می‌شوند.",
+        },
+      },
+    ],
+  },
+
+  mat: {
+    supportsStabilityToggle: true,
+    cautionNote:
+      "نکتهٔ کلیدی علمی: برخلاف AFib، کاردیوورژن الکتریکی (شوک) و دیگوکسین در MAT بی‌اثرند (و دیگوکسین ریسک مسمومیت دارد) چون ریتم ناشی از اتوماتیسیتهٔ چندکانونی غیربازورودی است. درمان اصلی اصلاح هایپوکسی/COPD و الکترولیت‌ها (K+/Mg2+) است.",
+    options: [
+      {
+        id: "mat_underlying",
+        label: "اکسیژن‌تراپی، درمان COPD و اصلاح پتاسیم/منیزیم",
+        category: "supportive",
+        strategyLabel: "درمان ریشه‌ای خط اول",
+        priorityWhenStable: true,
+        summary: "رفع هیپوکسی و اسیدوز ریوی که محرک اصلی شلیک کانون‌های متعدد دهلیزی هستند.",
+        effect: {
+          targetScenarioId: "nsr",
+          targetBpm: 80,
+          outcomeTitle: "خاموشی کانون‌های چندگانه و بازگشت به NSR",
+          outcomeDesc: "با بهبود اکسیژن‌رسانی و الکترولیت‌ها، اتوماتیسیتهٔ نابجا فروکش کرد و گره سینوسی کنترل را پس گرفت.",
+        },
+      },
+      {
+        id: "mat_mg_ccb",
+        label: "سولفات منیزیم وریدی (MgSO4) / وراپامیل یا دیلتیازم",
+        category: "rate",
+        strategyLabel: "کنترل سرعت و تبدیل به WAP",
+        priorityWhenUnstable: true,
+        summary: "کاهش سرعت کانون‌های دهلیزی و عبور گره AV؛ با افت ریت به زیر ۱۰۰، MAT دوباره به WAP تبدیل می‌شود.",
+        effect: {
+          targetScenarioId: "wap",
+          targetBpm: 78,
+          outcomeTitle: "کاهش سرعت MAT به زیر ۱۰۰ و تبدیل به WAP",
+          outcomeDesc: "سرعت ضربان از ۱۲۸ به ۷۸ کاهش یافت؛ کانون‌های دهلیزی هنوز سرگردان هستند اما ریتم به شکل کنترل‌شدهٔ WAP درآمد و پرفیوژن اندام‌ها پایدار شد.",
+        },
+      },
+      {
+        id: "mat_metoprolol",
+        label: "بتابلاکر انتخابی با دوز کنترل‌شده (متوپرولول — در نبود برونکواسپاسم)",
+        category: "rate",
+        strategyLabel: "کنترل ضربان (محدود در آسم/COPD شدید)",
+        summary: "سرکوب فعالیت سمپاتیکی کانون‌های چندگانه دهلیزی و تثبیت همودینامیک.",
+        effect: {
+          targetScenarioId: "wap",
+          targetBpm: 74,
+          outcomeTitle: "کاهش ریت بطنی و بازگشت به ریتم آرام‌تر WAP",
+          outcomeDesc: "سرعت شلیک دهلیزی کنترل شد، زمان پرشدگی دیاستولیک افزایش یافت و جریان خون مغز و کلیه‌ها بهبود پیدا کرد.",
         },
       },
     ],
