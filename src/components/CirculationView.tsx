@@ -153,6 +153,8 @@ export default function CirculationView({
 
   const flowPhaseRef = useRef<number>(0);
   const velocityRef = useRef<number>(summary.flowBase);
+  const needsCircDrawRef = useRef<boolean>(true);
+  needsCircDrawRef.current = true;
 
   const dotCounts = useMemo(
     () =>
@@ -167,13 +169,22 @@ export default function CirculationView({
     const svg = svgRef.current;
     if (!svg) return;
 
+    const LUT_STEPS = 80;
     const pathCache = FLOW_PATHS.map((fp) => {
       const pathEl = svg.querySelector<SVGPathElement>(`[data-circ-path="${fp.id}"]`);
       const len = pathEl ? pathEl.getTotalLength() : 0;
+      const lut = new Float32Array((LUT_STEPS + 1) * 2);
+      if (pathEl && len > 0) {
+        for (let i = 0; i <= LUT_STEPS; i++) {
+          const pt = pathEl.getPointAtLength((i / LUT_STEPS) * len);
+          lut[i * 2] = pt.x;
+          lut[i * 2 + 1] = pt.y;
+        }
+      }
       const dots = Array.from({ length: fp.dots }, (_, i) =>
         svg.querySelector<SVGCircleElement>(`[data-circ-dot="${fp.id}-${i}"]`)
       );
-      return { spec: fp, pathEl, len, dots };
+      return { spec: fp, len, lut, dots };
     });
 
     const miniAtria = svg.querySelector<SVGGElement>('[data-mini="atria"]');
@@ -221,6 +232,12 @@ export default function CirculationView({
     const frame = (now: number) => {
       const dt = Math.min(0.08, (now - last) / 1000);
       last = now;
+
+      if (!playingRef.current && !needsCircDrawRef.current) {
+        raf = requestAnimationFrame(frame);
+        return;
+      }
+      needsCircDrawRef.current = false;
 
       const scLive = scenarioRef.current;
       const sumLive = summaryRef.current;
@@ -318,19 +335,25 @@ export default function CirculationView({
       const phase = flowPhaseRef.current;
       const isArrest = sumLive.flowBase === 0;
       const dotOpacity = isArrest ? "0.26" : sumLive.status === "critical" ? "0.7" : "0.96";
+      const isVFibLike = scLive.id === "vfib" || scLive.id === "torsades";
 
       for (const item of pathCache) {
-        if (!item.pathEl || item.len <= 0) continue;
+        if (item.len <= 0) continue;
         const count = item.dots.length;
+        const lut = item.lut;
         for (let i = 0; i < count; i++) {
           const dot = item.dots[i];
           if (!dot) continue;
           const u = (phase + i / count) % 1;
-          const pt = item.pathEl.getPointAtLength(u * item.len);
-          const jitter =
-            scLive.id === "vfib" || scLive.id === "torsades" ? Math.sin(tQuiv * 42 + i * 1.9) * 0.85 : 0;
-          dot.setAttribute("cx", (pt.x + jitter).toFixed(1));
-          dot.setAttribute("cy", (pt.y + jitter).toFixed(1));
+          const f = u * LUT_STEPS;
+          const idx = Math.min(LUT_STEPS - 1, f | 0);
+          const frac = f - idx;
+          const i0 = idx * 2;
+          const ptx = lut[i0] + (lut[i0 + 2] - lut[i0]) * frac;
+          const pty = lut[i0 + 1] + (lut[i0 + 3] - lut[i0 + 1]) * frac;
+          const jitter = isVFibLike ? Math.sin(tQuiv * 42 + i * 1.9) * 0.85 : 0;
+          dot.setAttribute("cx", (ptx + jitter).toFixed(1));
+          dot.setAttribute("cy", (pty + jitter).toFixed(1));
           dot.setAttribute("opacity", dotOpacity);
         }
       }

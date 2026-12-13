@@ -57,9 +57,16 @@ const PATHS: Record<string, string> = {
   pklv2: "M 252 388 C 284 384 310 354 322 306",
   // مسیر فرعی کنت: پل عضلانی برجسته از دیوارهٔ جانبی دهلیز چپ از روی حلقه فیبری عایق به قاعدهٔ بطن چپ
   kent: "M 318 148 C 344 172 348 206 326 238",
-  // مسیرهای اختصاصی کانون نابجای دهلیزی (ATach و PAC)
+  // مسیرهای اختصاصی کانون نابجای دهلیزی (ATach و PAC و WAP/MAT)
   ectA_av: "M 146 122 C 166 140 180 158 190 174",
   ectA_la: "M 146 122 C 186 102 238 98 286 118",
+  // مسیرهای کانون تحتانی دهلیز راست (نزدیک دهانهٔ سینوس کرونری در WAP/MAT)
+  ectLow_av: "M 166 158 C 175 166 184 172 190 176",
+  ectLow_ra: "M 166 158 C 148 136 130 112 118 96",
+  ectLow_la: "M 166 158 C 204 148 254 134 298 128",
+  // مسیرهای کانون دهلیز چپ (در WAP/MAT)
+  ectLA_av: "M 282 114 C 248 134 218 156 196 174",
+  ectLA_ra: "M 282 114 C 232 94 176 86 126 96",
   // سیم کاتتر پیس‌میکر: از مولد پیس‌میکر وارد بزرگ‌سیاهرگ زبرین، دهلیز راست و سپس آپکس بطن راست می‌شود
   paceLead: "M 74 30 C 90 26 98 18 105 10 C 109 46 114 94 128 136 C 140 168 148 182 152 195 C 162 242 178 310 204 368",
   // مسیرهای ورود موجک‌های اکتوپیک در فیبریلاسیون دهلیزی (AFib) به گره AV
@@ -86,6 +93,8 @@ const NODES: Record<string, NodeDef> = {
   sa: { cx: 112, cy: 90, rx: 11, ry: 6.5, rot: -32, color: "#4ade80" },
   av: { cx: 192, cy: 178, rx: 11.5, ry: 7.5, rot: -10, color: "#fb923c" },
   ectA: { cx: 146, cy: 122, rx: 6.5, ry: 6.5, color: "#ff6bb0" },
+  ectLowRA: { cx: 166, cy: 158, rx: 6.5, ry: 6.5, color: "#a78bfa" },
+  ectLA: { cx: 282, cy: 114, rx: 6.5, ry: 6.5, color: "#38bdf8" },
   ventFocus: { cx: 296, cy: 332, rx: 7.5, ry: 7.5, color: "#ff6bb0" },
   paceTip: { cx: 204, cy: 368, rx: 7, ry: 7, color: "#22d3ee" },
   tdp1: { cx: 266, cy: 354, rx: 6.8, ry: 6.8, color: "#ff6bb0" },
@@ -115,6 +124,68 @@ const linearInterpolate = (y1: number, y2: number, mu: number): number => y1 * (
 const cosineInterpolate = (y1: number, y2: number, mu: number): number => {
   const mu2 = (1 - Math.cos(mu * Math.PI)) / 2;
   return y1 * (1 - mu2) + y2 * mu2;
+};
+
+const CONDUCTION_LUT_STEPS = 48;
+
+const samplePathLUT = (el: SVGPathElement, len: number, steps = CONDUCTION_LUT_STEPS): Float32Array => {
+  const lut = new Float32Array((steps + 1) * 2);
+  if (len <= 0) return lut;
+  for (let i = 0; i <= steps; i++) {
+    const pt = el.getPointAtLength((i / steps) * len);
+    lut[i * 2] = pt.x;
+    lut[i * 2 + 1] = pt.y;
+  }
+  return lut;
+};
+
+const lookupLUT = (lut: Float32Array, frac: number, steps = CONDUCTION_LUT_STEPS): { x: number; y: number } => {
+  const clamped = frac <= 0 ? 0 : frac >= 1 ? 1 : frac;
+  const f = clamped * steps;
+  const idx = Math.min(steps - 1, f | 0);
+  const t = f - idx;
+  const i0 = idx * 2;
+  return {
+    x: lut[i0] + (lut[i0 + 2] - lut[i0]) * t,
+    y: lut[i0 + 1] + (lut[i0 + 3] - lut[i0 + 1]) * t,
+  };
+};
+
+const VT_KNOTS: ReadonlyArray<{ p: number; y: number; m: number }> = [
+  { p: 0.0, y: 0.4, m: 0.0 },
+  { p: 0.03, y: 0.48, m: 4.5 },
+  { p: 0.085, y: 0.76, m: 0.0 },
+  { p: 0.13, y: 0.22, m: -14.0 },
+  { p: 0.22, y: -0.96, m: -12.0 },
+  { p: 0.25, y: -1.25, m: 0.0 },
+  { p: 0.28, y: -0.96, m: 12.0 },
+  { p: 0.39, y: 0.22, m: 6.2 },
+  { p: 0.52, y: 0.64, m: 2.6 },
+  { p: 0.72, y: 1.0, m: 0.0 },
+  { p: 0.88, y: 0.74, m: -3.0 },
+  { p: 0.97, y: 0.46, m: -2.8 },
+  { p: 1.0, y: 0.4, m: 0.0 },
+];
+
+const evalMonomorphicVT = (phase: number): number => {
+  const p = ((phase % 1) + 1) % 1;
+  for (let i = 0; i < VT_KNOTS.length - 1; i++) {
+    const k0 = VT_KNOTS[i];
+    const k1 = VT_KNOTS[i + 1];
+    if (p >= k0.p && p <= k1.p) {
+      const h = k1.p - k0.p;
+      const u = (p - k0.p) / h;
+      const u2 = u * u;
+      const u3 = u2 * u;
+      return (
+        (2 * u3 - 3 * u2 + 1) * k0.y +
+        (u3 - 2 * u2 + u) * h * k0.m +
+        (-2 * u3 + 3 * u2) * k1.y +
+        (u3 - u2) * h * k1.m
+      );
+    }
+  }
+  return VT_KNOTS[0].y;
 };
 
 function getLocalRR(sc: Scenario, qrsTime: number): number {
@@ -147,6 +218,8 @@ const BPM_META: Record<string, BpmMeta> = {
   pac: { base: 75, min: 45, max: 120 },
   pac_run: { base: 75, min: 45, max: 115 },
   avnrt: { base: 167, min: 120, max: 240 },
+  wap: { base: 72, min: 45, max: 99 },
+  mat: { base: 128, min: 101, max: 210 },
   wpw: { base: 75, min: 45, max: 140 },
   junctional: { base: 45, min: 30, max: 70 },
   pvc: { base: 75, min: 45, max: 120 },
@@ -332,28 +405,19 @@ function evalECGPoint(sc: Scenario, t: number, currentBpm: number): { yVal: numb
   let label = "";
   let isBeatPeak = false;
 
-  // تاکی‌کاردی بطنی مونومورفیک (VT دقیقاً مشابه صفحهٔ اصلی) + P مستقل سینوسی
+  // تاکی‌کاردی بطنی مونومورفیک (VT مطابق تصویر مرجع علمی) + P مستقل سینوسی
   if (sc.id === "vtach") {
     const cycleLen = 60 / Math.max(40, currentBpm || 200);
     const p = (((t % cycleLen) + cycleLen) % cycleLen) / cycleLen;
-    let rawWave = 0;
-    const qrsSplit = 0.45;
-    if (p < qrsSplit) {
-      const qrsPhase = p / qrsSplit;
-      rawWave =
-        Math.sin(qrsPhase * Math.PI) * 1.45 -
-        0.28 * Math.sin(qrsPhase * Math.PI * 3) +
-        0.1 * Math.sin(qrsPhase * Math.PI * 5) +
-        0.14 * Math.sin(qrsPhase * Math.PI * 2) * Math.sin(qrsPhase * Math.PI * 4);
+    const rawWave = evalMonomorphicVT(p);
+    if (p >= 0.02 && p < 0.36) {
       label = "QRS";
-      if (qrsPhase > 0.35 && qrsPhase < 0.65) isBeatPeak = true;
-    } else {
-      const tPhase = (p - qrsSplit) / (1.0 - qrsSplit);
-      rawWave = -0.52 * Math.sin(tPhase * Math.PI) - 0.08 * Math.sin(tPhase * Math.PI * 2);
+      if (p > 0.06 && p < 0.11) isBeatPeak = true;
+    } else if (p >= 0.56 && p < 0.84) {
       label = "T";
     }
-    const wander = Math.sin(t * 0.6) * 0.06;
-    yVal = (rawWave * 1.35 + wander) * 65;
+    const wander = Math.sin(t * 0.72) * 0.08 + Math.cos(t * 0.31) * 0.04;
+    yVal = (rawWave + wander) * 70;
 
     // افزودن امواج P مستقل سینوسی (تفکیک AV) به‌صورت ظریف
     const cyc = Math.floor(t / sc.loop);
@@ -394,6 +458,14 @@ function evalECGPoint(sc: Scenario, t: number, currentBpm: number): { yVal: numb
       Math.sin(t * Math.PI * 2 * 37.0) * 0.1;
     const env = 0.85 + 0.3 * Math.sin(t * 1.5) * Math.cos(t * 0.6);
     yVal += rawQuiver * env * 0.22 * 25;
+  } else if (sc.id === "mat" && currentBpm >= 145) {
+    // در MAT بسیار سریع، تلاقی امواج P متنوع با دم T و نوسان خفیف پایه، در سرعت ۲۵ mm/s نمایی شبیه امواج f در AFib می‌سازد
+    const afibLook = Math.min(1, (currentBpm - 145) / 55);
+    const ripple =
+      Math.sin(t * Math.PI * 2 * 13.5 + 0.4) * 0.35 +
+      Math.cos(t * Math.PI * 2 * 19.2) * 0.25 +
+      Math.sin(t * Math.PI * 2 * 25.0) * 0.12;
+    yVal += ripple * afibLook * 0.14 * 25;
   }
 
   // امواج گسسته (P / Pe / Pr / QRS / ST / T)
@@ -404,8 +476,8 @@ function evalECGPoint(sc: Scenario, t: number, currentBpm: number): { yVal: numb
     const baseT = c * sc.loop;
     for (const ev of sc.ecg) {
       if (ev.type === "P" || ev.type === "Pe" || ev.type === "Pr") {
-        const pWidth = 0.08;
-        const uP = t - (baseT + ev.t - 0.04);
+        const pWidth = ev.pVariant === 3 ? 0.095 : 0.08;
+        const uP = t - (baseT + ev.t - pWidth * 0.5);
         if (uP >= 0 && uP < pWidth) {
           const ratio = uP / pWidth;
           if (ev.type === "P") {
@@ -413,9 +485,23 @@ function evalECGPoint(sc: Scenario, t: number, currentBpm: number): { yVal: numb
             yVal += 0.18 * pAmp * pLeadMult * Math.pow(Math.sin(Math.PI * ratio), 1.25) * 70;
             if (!label) label = "P";
           } else if (ev.type === "Pe") {
-            // موج P' اکتوپیک با ریخت‌شناسی دوفازی متفاوت
-            yVal += 0.18 * 1.3 * (0.75 * Math.sin(Math.PI * ratio) - 0.65 * Math.sin(2 * Math.PI * ratio)) * 70;
-            if (!label) label = sc.id === "pac_run" ? "P' (Run)" : "P'";
+            if (ev.pVariant === 2) {
+              // کانون تحتانی دهلیز راست (نزدیک سینوس کرونری): موج P″ معکوس/منفی
+              yVal += 0.18 * 1.1 * -0.92 * Math.pow(Math.sin(Math.PI * ratio), 1.2) * 70;
+              if (!label) label = "P''";
+            } else if (ev.pVariant === 3) {
+              // کانون دهلیز چپ: موج P‴ پهن، کم‌ارتفاع‌تر و دوکوهانه/دندانه‌دار
+              yVal +=
+                0.18 *
+                0.95 *
+                (0.62 * Math.sin(Math.PI * ratio) + 0.45 * Math.sin(3 * Math.PI * ratio) - 0.25 * Math.sin(2 * Math.PI * ratio)) *
+                70;
+              if (!label) label = "P'''";
+            } else {
+              // موج P' اکتوپیک کانون میانی دهلیز راست با ریخت‌شناسی دوفازی متفاوت
+              yVal += 0.18 * 1.3 * (0.75 * Math.sin(Math.PI * ratio) - 0.65 * Math.sin(2 * Math.PI * ratio)) * 70;
+              if (!label) label = sc.id === "pac_run" ? "P' (Run)" : "P'";
+            }
           } else {
             const prMorph = sc.id === "avnrt" ? -0.85 : -0.6;
             yVal += 0.18 * pLeadMult * prMorph * Math.pow(Math.sin(Math.PI * ratio), 1.25) * 70;
@@ -660,6 +746,8 @@ export default function ConductionSystem({ onBack }: Props) {
   const svgRef = useRef<SVGSVGElement | null>(null);
   const ecgWrapRef = useRef<HTMLDivElement | null>(null);
   const ecgCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const ecgGridCacheRef = useRef<{ canvas: HTMLCanvasElement; key: string } | null>(null);
+  const needsDrawRef = useRef<boolean>(true);
   const simTimeRef = useRef<number>(0);
   const quiverTimeRef = useRef<number>(0);
   const shockTimerRef = useRef<number | null>(null);
@@ -678,6 +766,7 @@ export default function ConductionSystem({ onBack }: Props) {
   adaptedScRef.current = adaptedSc;
   labelsRef.current = labels;
   oscRef.current = oscilloscopeTheme;
+  needsDrawRef.current = true;
 
   const selectScenario = (s: Scenario) => {
     setSelectedId(s.id);
@@ -723,11 +812,19 @@ export default function ConductionSystem({ onBack }: Props) {
 
     const pathEls: Record<
       string,
-      { ov: SVGPathElement; glow: SVGPathElement | null; len: number; head: SVGCircleElement | null; halo: SVGCircleElement | null }
+      {
+        ov: SVGPathElement;
+        glow: SVGPathElement | null;
+        len: number;
+        lut: Float32Array;
+        head: SVGCircleElement | null;
+        halo: SVGCircleElement | null;
+        hidden: boolean;
+      }
     > = {};
-    const nodeEls: Record<string, { core: SVGEllipseElement | null; ring: SVGEllipseElement | null }> = {};
-    const blockEls: Record<string, SVGGElement | null> = {};
-    let actEls: { fill: SVGCircleElement | null; ring: SVGCircleElement | null }[] = [];
+    const nodeEls: Record<string, { core: SVGEllipseElement | null; ring: SVGEllipseElement | null; hidden: boolean }> = {};
+    const blockEls: Record<string, { el: SVGGElement | null; lastVal: string }> = {};
+    let actEls: { fill: SVGCircleElement | null; ring: SVGCircleElement | null; hidden: boolean }[] = [];
     let wavelets: SVGPathElement[] = [];
     let waveletPhase: { a: number; b: number; p: number; q: number; rotSpeed: number }[] = [];
     let quiverEls: {
@@ -751,13 +848,17 @@ export default function ConductionSystem({ onBack }: Props) {
         const glow = svg.querySelector<SVGPathElement>(`[data-glow="${k}"]`);
         const head = svg.querySelector<SVGCircleElement>(`[data-head="${k}"]`);
         const halo = svg.querySelector<SVGCircleElement>(`[data-halo="${k}"]`);
-        if (ov) pathEls[k] = { ov, glow, len: ov.getTotalLength(), head, halo };
+        if (ov) {
+          const len = ov.getTotalLength();
+          pathEls[k] = { ov, glow, len, lut: samplePathLUT(ov, len), head, halo, hidden: false };
+        }
       });
 
       Object.keys(NODES).forEach((k) => {
         nodeEls[k] = {
           core: svg.querySelector<SVGEllipseElement>(`[data-node-ov="${k}"]`),
           ring: svg.querySelector<SVGEllipseElement>(`[data-node-ring="${k}"]`),
+          hidden: false,
         };
       });
 
@@ -766,7 +867,7 @@ export default function ConductionSystem({ onBack }: Props) {
       );
       blockKeysNow.forEach((k) => {
         const el = svg.querySelector<SVGGElement>(`[data-block="${k}"]`);
-        blockEls[k] = el;
+        blockEls[k] = { el, lastVal: "" };
         const seg = effectiveSc.segs.find((s) => s.k === k && s.block)!;
         let x = 0,
           y = 0;
@@ -774,7 +875,7 @@ export default function ConductionSystem({ onBack }: Props) {
           x = NODES[k].cx;
           y = NODES[k].cy;
         } else if (pathEls[k]) {
-          const pt = pathEls[k].ov.getPointAtLength((seg.frac ?? 1) * pathEls[k].len);
+          const pt = lookupLUT(pathEls[k].lut, seg.frac ?? 1);
           x = pt.x;
           y = pt.y;
         }
@@ -784,6 +885,7 @@ export default function ConductionSystem({ onBack }: Props) {
       actEls = effectiveSc.acts.map((_, i) => ({
         fill: svg.querySelector<SVGCircleElement>(`[data-act="${i}"]`),
         ring: svg.querySelector<SVGCircleElement>(`[data-actring="${i}"]`),
+        hidden: false,
       }));
 
       wavelets = Array.from<SVGPathElement>(svg.querySelectorAll<SVGPathElement>("[data-wavelet]"));
@@ -914,15 +1016,20 @@ export default function ConductionSystem({ onBack }: Props) {
       }
 
       for (const k of Object.keys(pathEls)) {
-        const { ov, glow, len, head, halo } = pathEls[k];
+        const item = pathEls[k];
+        const { ov, glow, lut, head, halo } = item;
         const b = best[k];
         if (!b) {
-          ov.setAttribute("stroke-opacity", "0");
-          glow?.setAttribute("stroke-opacity", "0");
-          head?.setAttribute("opacity", "0");
-          halo?.setAttribute("opacity", "0");
+          if (!item.hidden) {
+            ov.setAttribute("stroke-opacity", "0");
+            glow?.setAttribute("stroke-opacity", "0");
+            head?.setAttribute("opacity", "0");
+            halo?.setAttribute("opacity", "0");
+            item.hidden = true;
+          }
           continue;
         }
+        item.hidden = false;
         const color = TONE[b.tone];
         ov.setAttribute("stroke", color);
         ov.setAttribute("stroke-opacity", String(b.alpha));
@@ -940,7 +1047,7 @@ export default function ConductionSystem({ onBack }: Props) {
           ov.setAttribute("stroke-dashoffset", offset);
           glow?.setAttribute("stroke-dasharray", dash);
           glow?.setAttribute("stroke-dashoffset", offset);
-          const pt = ov.getPointAtLength((pos / 100) * len);
+          const pt = lookupLUT(lut, pos / 100);
           if (head) {
             head.setAttribute("cx", pt.x.toFixed(1));
             head.setAttribute("cy", pt.y.toFixed(1));
@@ -963,7 +1070,7 @@ export default function ConductionSystem({ onBack }: Props) {
           glow?.setAttribute("stroke-dashoffset", "0");
           if (b.p < 1) {
             const frac = b.rev ? 1 - pp : pp;
-            const pt = ov.getPointAtLength(frac * len);
+            const pt = lookupLUT(lut, frac);
             if (head) {
               head.setAttribute("cx", pt.x.toFixed(1));
               head.setAttribute("cy", pt.y.toFixed(1));
@@ -984,15 +1091,20 @@ export default function ConductionSystem({ onBack }: Props) {
       }
 
       for (const k of Object.keys(nodeEls)) {
-        const { core, ring } = nodeEls[k];
+        const node = nodeEls[k];
+        const { core, ring } = node;
         const b = best[k];
         const def = NODES[k];
         if (!core) continue;
         if (!b) {
-          core.setAttribute("opacity", "0");
-          ring?.setAttribute("opacity", "0");
+          if (!node.hidden) {
+            core.setAttribute("opacity", "0");
+            ring?.setAttribute("opacity", "0");
+            node.hidden = true;
+          }
           continue;
         }
+        node.hidden = false;
         const grow = 1 + 0.7 * Math.sin(Math.min(1, b.p) * Math.PI * 0.5) * b.alpha;
         const fillCol = b.tone === "norm" ? def.color : TONE[b.tone];
         core.setAttribute("rx", (def.rx * grow).toFixed(2));
@@ -1010,26 +1122,34 @@ export default function ConductionSystem({ onBack }: Props) {
       }
 
       for (const k of Object.keys(blockEls)) {
-        const el = blockEls[k];
-        if (!el) continue;
+        const item = blockEls[k];
+        if (!item?.el) continue;
         const b = best[k];
         const show = b && b.block && b.p >= 0.96 ? b.alpha : b && b.block ? 0.35 * b.p : 0;
-        el.setAttribute("opacity", String(show));
+        const val = show === 0 ? "0" : show.toFixed(2);
+        if (item.lastVal !== val) {
+          item.el.setAttribute("opacity", val);
+          item.lastVal = val;
+        }
       }
 
       // موج تحریک میوکارد (با گرادیان نرم + حلقه موج پیش‌رونده)
       liveSc.acts.forEach((a, i) => {
         const els = actEls[i];
-        if (!els.fill || !els.ring) return;
+        if (!els?.fill || !els.ring) return;
         let u = tau - a.t0;
         if (u < 0) u += loop;
         const hold = a.r === "RA" || a.r === "LA" ? 0.05 : 0.1;
         const fade = a.r === "RA" || a.r === "LA" ? 0.18 : 0.3;
         if (u < 0 || u > a.d + hold + fade) {
-          els.fill.setAttribute("opacity", "0");
-          els.ring.setAttribute("opacity", "0");
+          if (!els.hidden) {
+            els.fill.setAttribute("opacity", "0");
+            els.ring.setAttribute("opacity", "0");
+            els.hidden = true;
+          }
           return;
         }
+        els.hidden = false;
         const bb = BBOX[a.r];
         const rmax =
           Math.max(
@@ -1179,7 +1299,7 @@ export default function ConductionSystem({ onBack }: Props) {
             : activeRate > 110
             ? Math.max(0.75, Math.min(1.0, 1.15 - activeRate / 420))
             : 1.0;
-        const useStarling = liveSc.id === "afib" || liveSc.id === "pvc";
+        const useStarling = liveSc.id === "afib" || liveSc.id === "pvc" || liveSc.id === "mat";
         const cRV = getChamberContraction(liveSc.acts, "RV", tau, loop, durRV, useStarling) * rateStrokeScale;
         const cLV = getChamberContraction(liveSc.acts, "LV", tau, loop, durLV, useStarling) * rateStrokeScale;
         const cVent = Math.max(cRV, cLV);
@@ -1208,7 +1328,7 @@ export default function ConductionSystem({ onBack }: Props) {
       const canvas = ecgCanvasRef.current;
       const wrap = ecgWrapRef.current;
       if (canvas && wrap) {
-        const dpr = window.devicePixelRatio || 1;
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
         const width = wrap.clientWidth;
         const height = wrap.clientHeight > 0 ? wrap.clientHeight : 225;
         if (width > 0 && (canvas.width !== Math.round(width * dpr) || canvas.height !== Math.round(height * dpr))) {
@@ -1243,47 +1363,62 @@ export default function ConductionSystem({ onBack }: Props) {
                 hudText: "#1e293b",
               };
 
-          ctx.fillStyle = theme.bg;
-          ctx.fillRect(0, 0, width, height);
-
           const pixelsPerSecond = paperSpeedRef.current * 5; // ۱۲٫۵، ۲۵ یا ۵۰ میلی‌متر بر ثانیه
           const centerY = Math.round(height * 0.56);
 
-          // شبکهٔ کوچک ۱ میلی‌متری (۵ پیکسل = ۰٫۰۴ ثانیه)
-          ctx.lineWidth = 0.5;
-          ctx.strokeStyle = theme.minorGrid;
-          ctx.beginPath();
-          for (let x = 0; x < width; x += 5) {
-            ctx.moveTo(x, 0);
-            ctx.lineTo(x, height);
-          }
-          for (let y = centerY; y < height; y += 5) {
-            ctx.moveTo(0, y);
-            ctx.lineTo(width, y);
-          }
-          for (let y = centerY; y >= 0; y -= 5) {
-            ctx.moveTo(0, y);
-            ctx.lineTo(width, y);
-          }
-          ctx.stroke();
+          // کش کردن پس‌زمینه و شبکهٔ ثابت برای جلوگیری از رسم ده‌ها خط در هر فریم
+          const gridKey = `${width}|${height}|${dpr}|${centerY}|${isOsc ? 1 : 0}`;
+          let gridEntry = ecgGridCacheRef.current;
+          if (!gridEntry || gridEntry.key !== gridKey) {
+            const off = gridEntry?.canvas ?? document.createElement("canvas");
+            off.width = Math.round(width * dpr);
+            off.height = Math.round(height * dpr);
+            const gctx = off.getContext("2d");
+            if (gctx) {
+              gctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+              gctx.fillStyle = theme.bg;
+              gctx.fillRect(0, 0, width, height);
 
-          // شبکهٔ بزرگ ۵ میلی‌متری (۲۵ پیکسل = ۰٫۲ ثانیه، ۱۰ پیکسل × ۵ = ۵۰ پیکسل بر میلی‌ولت)
-          ctx.lineWidth = 1;
-          ctx.strokeStyle = theme.majorGrid;
-          ctx.beginPath();
-          for (let x = 0; x < width; x += 25) {
-            ctx.moveTo(x, 0);
-            ctx.lineTo(x, height);
+              // شبکهٔ کوچک ۱ میلی‌متری (۵ پیکسل = ۰٫۰۴ ثانیه)
+              gctx.lineWidth = 0.5;
+              gctx.strokeStyle = theme.minorGrid;
+              gctx.beginPath();
+              for (let x = 0; x < width; x += 5) {
+                gctx.moveTo(x, 0);
+                gctx.lineTo(x, height);
+              }
+              for (let y = centerY; y < height; y += 5) {
+                gctx.moveTo(0, y);
+                gctx.lineTo(width, y);
+              }
+              for (let y = centerY; y >= 0; y -= 5) {
+                gctx.moveTo(0, y);
+                gctx.lineTo(width, y);
+              }
+              gctx.stroke();
+
+              // شبکهٔ بزرگ ۵ میلی‌متری (۲۵ پیکسل = ۰٫۲ ثانیه، ۱۰ پیکسل × ۵ = ۵۰ پیکسل بر میلی‌ولت)
+              gctx.lineWidth = 1;
+              gctx.strokeStyle = theme.majorGrid;
+              gctx.beginPath();
+              for (let x = 0; x < width; x += 25) {
+                gctx.moveTo(x, 0);
+                gctx.lineTo(x, height);
+              }
+              for (let y = centerY; y < height; y += 25) {
+                gctx.moveTo(0, y);
+                gctx.lineTo(width, y);
+              }
+              for (let y = centerY; y >= 0; y -= 25) {
+                gctx.moveTo(0, y);
+                gctx.lineTo(width, y);
+              }
+              gctx.stroke();
+            }
+            gridEntry = { canvas: off, key: gridKey };
+            ecgGridCacheRef.current = gridEntry;
           }
-          for (let y = centerY; y < height; y += 25) {
-            ctx.moveTo(0, y);
-            ctx.lineTo(width, y);
-          }
-          for (let y = centerY; y >= 0; y -= 25) {
-            ctx.moveTo(0, y);
-            ctx.lineTo(width, y);
-          }
-          ctx.stroke();
+          ctx.drawImage(gridEntry.canvas, 0, 0, width, height);
 
           const rightPad = 16;
           const simNow = simTimeRef.current;
@@ -1295,14 +1430,8 @@ export default function ConductionSystem({ onBack }: Props) {
 
           const sampled: { x: number; y: number; t: number; label: string; isBeatPeak: boolean }[] = [];
           ctx.save();
-          ctx.lineWidth = 2.3;
-          ctx.strokeStyle = theme.wave;
           ctx.lineCap = "round";
           ctx.lineJoin = "round";
-          if (isOsc) {
-            ctx.shadowColor = theme.glow;
-            ctx.shadowBlur = 9;
-          }
 
           ctx.beginPath();
           for (let i = 0; i <= sampleCount; i++) {
@@ -1314,6 +1443,19 @@ export default function ConductionSystem({ onBack }: Props) {
             if (i === 0) ctx.moveTo(sx, sy);
             else ctx.lineTo(sx, sy);
           }
+
+          if (isOsc) {
+            // هالهٔ نئونی سبک چندلایه بدون shadowBlur سنگین در موبایل
+            ctx.save();
+            ctx.globalAlpha = 0.24;
+            ctx.lineWidth = 6.0;
+            ctx.strokeStyle = theme.glow;
+            ctx.stroke();
+            ctx.restore();
+          }
+
+          ctx.lineWidth = 2.3;
+          ctx.strokeStyle = theme.wave;
           ctx.stroke();
 
           // نقطهٔ قلم زنده در لبهٔ راست مانیتور
@@ -1340,7 +1482,7 @@ export default function ConductionSystem({ onBack }: Props) {
               const keyGroup =
                 p.label === "Delta" || p.label === "PVC" || p.label === "PVC (Run)" || p.label === "Para" || p.label === "Fusion"
                   ? "QRS"
-                  : p.label === "P'" || p.label === "P' (Run)" || p.label === "P⁻"
+                  : p.label === "P'" || p.label === "P''" || p.label === "P'''" || p.label === "P' (Run)" || p.label === "P⁻"
                   ? "P"
                   : p.label;
               const minGap = p.label === "F" ? 0.16 : p.label === "TdP" ? 0.55 : 0.25;
@@ -1348,7 +1490,8 @@ export default function ConductionSystem({ onBack }: Props) {
               if (lastLabelX[keyGroup] !== undefined && p.x - lastLabelX[keyGroup] < 20) continue;
               if (p.x < 32 || p.x > width - 32) continue;
 
-              const isBelow = p.label === "P" || p.label === "P'" || p.label === "P' (Run)" || p.label === "P⁻";
+              const isBelow =
+                p.label === "P" || p.label === "P'" || p.label === "P''" || p.label === "P'''" || p.label === "P' (Run)" || p.label === "P⁻";
               const textY = isBelow ? Math.min(height - 10, p.y + 22) : Math.max(16, p.y - 14);
               const lineY = isBelow ? textY - 11 : textY + 3;
               const rectY = textY - 10;
@@ -1402,25 +1545,41 @@ export default function ConductionSystem({ onBack }: Props) {
       }
     };
 
+    const onResize = () => {
+      needsDrawRef.current = true;
+    };
+    window.addEventListener("resize", onResize);
+
     const tick = (now: number) => {
       const dt = Math.min(0.1, (now - last) / 1000);
       last = now;
       if (playingRef.current) {
         simTimeRef.current += dt * speedRef.current;
         quiverTimeRef.current += dt;
+        const loopNow = adaptedScRef.current.loop;
+        const tau = ((simTimeRef.current % loopNow) + loopNow) % loopNow;
+        draw(tau);
+        needsDrawRef.current = false;
+      } else if (needsDrawRef.current) {
+        const loopNow = adaptedScRef.current.loop;
+        const tau = ((simTimeRef.current % loopNow) + loopNow) % loopNow;
+        draw(tau);
+        needsDrawRef.current = false;
       }
-      const loopNow = adaptedScRef.current.loop;
-      const tau = ((simTimeRef.current % loopNow) + loopNow) % loopNow;
-      draw(tau);
       raf = requestAnimationFrame(tick);
     };
     raf = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(raf);
+    return () => {
+      window.removeEventListener("resize", onResize);
+      cancelAnimationFrame(raf);
+    };
   }, [effectiveSc, viewMode]);
 
   const visibleScenarios = SCENARIOS.filter((s) => s.group === group && !s.treatmentOnly);
   const hasPacemaker = effectiveSc.segs.some((s) => s.k === "paceLead");
   const hasEctA = effectiveSc.segs.some((s) => s.k === "ectA");
+  const hasEctLowRA = effectiveSc.segs.some((s) => s.k === "ectLowRA");
+  const hasEctLA = effectiveSc.segs.some((s) => s.k === "ectLA");
   const waveletCount = effectiveSc.chaos === "atrial" ? 12 : effectiveSc.chaos === "vent" ? 18 : 0;
   const blockKeys: string[] = Array.from<string>(
     new Set<string>(effectiveSc.segs.filter((s) => s.block).map((s) => s.k))
@@ -1932,7 +2091,10 @@ export default function ConductionSystem({ onBack }: Props) {
                     {/* مسیرهای تشریحی ساکن سیستم هدایت */}
                     <g fill="none" strokeLinecap="round" strokeLinejoin="round">
                       {Object.keys(PATHS).map((k) => {
-                        const isEctPath = k === "ectA_av" || k === "ectA_la";
+                        const isEctMidPath = k === "ectA_av" || k === "ectA_la";
+                        const isEctLowPath = k === "ectLow_av" || k === "ectLow_ra" || k === "ectLow_la";
+                        const isEctLAPath = k === "ectLA_av" || k === "ectLA_ra";
+                        const isEctPath = isEctMidPath || isEctLowPath || isEctLAPath;
                         const isDynamicOnly = k === "af_la" || k === "af_ra" || k === "flutterToAV";
                         const opacity =
                           k === "paceLead"
@@ -1951,8 +2113,16 @@ export default function ConductionSystem({ onBack }: Props) {
                             ? effectiveSc.id === "avnrt"
                               ? 0.4
                               : 0
-                            : isEctPath
+                            : isEctMidPath
                             ? hasEctA
+                              ? 0.48
+                              : 0
+                            : isEctLowPath
+                            ? hasEctLowRA
+                              ? 0.48
+                              : 0
+                            : isEctLAPath
+                            ? hasEctLA
                               ? 0.48
                               : 0
                             : isDynamicOnly
@@ -1967,9 +2137,11 @@ export default function ConductionSystem({ onBack }: Props) {
                                 ? "#94a3b8"
                                 : k === "kent"
                                 ? "#c084fc"
-                                : isEctPath
+                                : isEctMidPath
                                 ? "#ff6bb0"
-                                : k.endsWith("Loop")
+                                : isEctLowPath
+                                ? "#a78bfa"
+                                : isEctLAPath || k.endsWith("Loop")
                                 ? "#38bdf8"
                                 : "#b8cbe8"
                             }
@@ -1993,6 +2165,8 @@ export default function ConductionSystem({ onBack }: Props) {
                     {Object.keys(NODES).map((k) => {
                       const n = NODES[k];
                       if (k === "ectA" && !hasEctA) return null;
+                      if (k === "ectLowRA" && !hasEctLowRA) return null;
+                      if (k === "ectLA" && !hasEctLA) return null;
                       if (k === "ventFocus" && !effectiveSc.segs.some((s) => s.k === "ventFocus")) return null;
                       if (k === "paceTip" && !hasPacemaker) return null;
                       if ((k === "tdp1" || k === "tdp2" || k === "tdp3" || k === "tdp4") && effectiveSc.id !== "torsades") return null;
